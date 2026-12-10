@@ -37,29 +37,29 @@ docker compose up -d db   # Postgres with pgvector
 pnpm install
 pnpm dev                  # web on :3000, API on :4000, worker
 pnpm typecheck
-pnpm test                 # 125 tests, against the real database
+pnpm test                 # 126 tests, against the real database
 pnpm eval                 # 30 questions against the live models, about 2 minutes
 ```
 
 ### Deploy
 
-The production setup runs the same containers behind Caddy, which gets a Let's Encrypt certificate and redirects HTTP to HTTPS. Only ports 80 and 443 are published: Postgres and the app containers can't be reached from outside, because Docker's published ports bypass the host firewall. The live site runs this way on an Oracle Cloud free-tier Arm server (2 OCPUs, 12 GB).
+Every push to `main` goes through GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
 
-On a fresh Ubuntu 24.04 server, for example Oracle Cloud's free Arm VM:
+1. **Test.** Typecheck, lint and the full test suite run against a real Postgres started from this repo's compose file. No API keys exist in CI, so a test that reached Claude or Voyage would fail rather than spend money.
+2. **Build.** A native Arm runner builds the image and pushes it to GitHub's container registry, tagged with the commit.
+3. **Deploy.** The workflow connects to the server over SSH, with the server's host key pinned in [deploy/known_hosts](deploy/known_hosts). The server pulls that image and restarts; it never builds. The registry login uses the job's short-lived token and is logged out at the end.
+4. **Verify.** The run fails unless `/api/health` reports the new commit within 3 minutes.
 
-1. Point a DNS A record for the domain at the server, and allow ports 80 and 443 in the cloud firewall.
-2. Run the one-time setup from your machine. It installs Docker, opens 80 and 443 in the server's own firewall, and writes `~/what-i-know/.env` with generated passwords:
+Pull requests run step 1 only. To roll back, use **Actions → CI/CD → Run workflow** with an earlier commit's SHA; it redeploys that image without rebuilding.
 
-   ```sh
-   ssh ubuntu@SERVER 'bash -s -- whatiknow.dctech.space' < deploy/setup.sh
-   ```
+In production, Caddy serves HTTPS with a Let's Encrypt certificate and redirects HTTP. Only ports 80 and 443 are published: Postgres and the app containers can't be reached from outside, because Docker's published ports bypass the host firewall. API keys and database passwords live only in the server's `.env`. GitHub holds one secret, `DEPLOY_SSH_KEY`, an SSH key used only for deploys. The live site runs on an Oracle Cloud free-tier Arm server (2 OCPUs, 12 GB).
 
-3. On the server, add `ANTHROPIC_API_KEY` and `VOYAGE_API_KEY` to `~/what-i-know/.env`.
-4. Deploy the committed code. Run this again for every update:
+To set up a new server (Ubuntu 24.04):
 
-   ```sh
-   deploy/deploy.sh ubuntu@SERVER
-   ```
+1. Point a DNS A record at it, and allow ports 80 and 443 in the cloud firewall.
+2. Run `ssh ubuntu@SERVER 'bash -s -- DOMAIN' < deploy/setup.sh`. It installs Docker, opens ports 80 and 443 in the server's own firewall, and writes `~/what-i-know/.env` with generated passwords.
+3. Add `ANTHROPIC_API_KEY` and `VOYAGE_API_KEY` to that `.env`, on the server.
+4. Add the deploy key's public half to the server's `~/.ssh/authorized_keys`, and replace `deploy/known_hosts` with the new server's host key.
 
 ## How it works
 

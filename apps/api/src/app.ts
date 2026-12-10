@@ -33,7 +33,8 @@ export function createApp(logger: Logger = pino(), ai: Ai = liveAi) {
   app.use(express.json());
 
   app.get("/api/health", (_req, res) => {
-    res.json({ ok: true });
+    // COMMIT is baked into the image by CI; the deploy waits until it matches.
+    res.json({ ok: true, commit: process.env.COMMIT ?? "dev" });
   });
 
   // Deleting the user row cascades to sessions, documents, versions, files, chunks and conversations.

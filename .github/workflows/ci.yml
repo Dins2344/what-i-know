@@ -1,0 +1,102 @@
+# CI on every push and pull request. On main, after CI passes: build the Arm image on an Arm
+# runner, push it to GitHub's registry, and have the server pull and run it.
+# "Run workflow" with a commit SHA redeploys that commit's image (a rollback, no rebuild).
+# Only GitHub's own actions plus plain docker and ssh run here; the server's only GitHub-held
+# credential is the DEPLOY_SSH_KEY secret, and app secrets stay in the server's .env.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full SHA of an already-built commit to deploy. Leave blank to test, build and deploy this branch.
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/dins2344/what-i-know
+  SITE: https://whatiknow.dctech.space
+
+jobs:
+  test:
+    if: ${{ !inputs.commit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable && pnpm install --frozen-lockfile
+      # Placeholders only. The tests replace Claude and Voyage with fakes; with no keys here, a test
+      # that reached a paid API would fail instead of spending money.
+      - run: |
+          cp .env.example .env
+          sed -i "s|^BETTER_AUTH_SECRET=$|BETTER_AUTH_SECRET=ci-only-$(openssl rand -hex 16)|" .env
+      - run: docker compose up -d --wait db
+      - run: pnpm db:migrate
+      - run: pnpm typecheck
+      - run: pnpm --filter @app/web lint
+      - run: pnpm test
+
+  build:
+    needs: test
+    if: ${{ !inputs.commit && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04-arm # the server is Arm: build natively, no emulation
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - run: |
+          docker build --build-arg COMMIT=${{ github.sha }} \
+            --label org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }} \
+            -t $IMAGE:${{ github.sha }} -t $IMAGE:latest .
+          docker push --all-tags $IMAGE
+
+  deploy:
+    needs: [test, build]
+    # Runs after a successful build, or alone when a commit to redeploy was given.
+    if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      COMMIT: ${{ inputs.commit || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }} # the deployed compose files match the deployed image
+      - name: SSH key and pinned host key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          cp deploy/known_hosts ~/.ssh/known_hosts
+          printf 'Host server\n  HostName whatiknow.dctech.space\n  User ubuntu\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' > ~/.ssh/config
+      - run: bash deploy/deploy.sh server "$COMMIT"
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Wait for the new commit to answer
+        run: |
+          for i in $(seq 1 36); do
+            live=$(curl -fsS "$SITE/api/health" | jq -r .commit || true)
+            [ "$live" = "$COMMIT" ] && { echo "Live: $SITE runs ${COMMIT:0:7}"; exit 0; }
+            sleep 5
+          done
+          echo "The site isn't running ${COMMIT:0:7} after 3 minutes (it reports: ${live:-no answer})."
+          exit 1

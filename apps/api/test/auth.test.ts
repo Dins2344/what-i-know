@@ -16,6 +16,20 @@ afterAll(async () => {
   await Promise.all([owner.end(), db.$client.end(), authDb.$client.end()]);
 });
 
+describe("health", () => {
+  // The deploy waits for this commit before calling a deploy done: old containers still
+  // answering would otherwise look like a successful deploy.
+  it("reports the commit the image was built from, or dev outside an image", async () => {
+    expect((await request(app).get("/api/health").expect(200)).body).toEqual({ ok: true, commit: "dev" });
+    process.env.COMMIT = "2221815abc";
+    try {
+      expect((await request(app).get("/api/health").expect(200)).body).toEqual({ ok: true, commit: "2221815abc" });
+    } finally {
+      delete process.env.COMMIT;
+    }
+  });
+});
+
 describe("sessions", () => {
   it("rejects a protected route without a session", async () => {
     await request(app).delete("/api/account").expect(401);

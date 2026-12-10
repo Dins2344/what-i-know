@@ -1,5 +1,5 @@
-# Production overrides, used with the base file:
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+# Production overrides, used with the base file by deploy/deploy.sh. The server never builds:
+# api, worker and web run the image CI built for APP_TAG (a commit SHA, kept in tag.env).
 # Only Caddy is reachable from outside. Postgres and the app containers have no published ports:
 # Docker's published ports bypass the host firewall, so the base file's 5432 would be public.
 services:
@@ -8,12 +8,19 @@ services:
     restart: unless-stopped
 
   api:
+    image: &image ghcr.io/dins2344/what-i-know:${APP_TAG:?set APP_TAG to the commit to run}
+    build: !reset null
+    pull_policy: missing
     restart: unless-stopped
 
   worker:
+    image: *image
+    pull_policy: missing
     restart: unless-stopped
 
   web:
+    image: *image
+    pull_policy: missing
     ports: !reset []
     restart: unless-stopped
 
