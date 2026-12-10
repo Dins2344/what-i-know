@@ -1,5 +1,6 @@
+# One image: the api service builds it, worker and web reuse it. Two services building the
+# same image name in parallel fail with "already exists".
 x-app: &app
-  build: .
   image: what-i-know
   env_file: .env
   depends_on:
@@ -31,14 +32,17 @@ services:
 
   api:
     <<: *app
+    build: .
     command: pnpm --filter @app/api start
 
   worker:
     <<: *app
+    pull_policy: never
     command: pnpm --filter @app/worker start
 
   web:
     image: what-i-know
+    pull_policy: never
     command: pnpm --filter @app/web start
     depends_on: [api]
     ports: ["3000:3000"]
