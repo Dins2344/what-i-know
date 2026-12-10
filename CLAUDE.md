@@ -1,6 +1,6 @@
-# ViralLens: Chat With Your Documents
+# What I Know: chat with your documents
 
-Take-home: users sign up, upload documents, and chat with them via RAG. Every shown sentence must be backed by a verbatim quote.
+ViralLens take-home: users sign up, upload documents, and chat with them via RAG. Every shown sentence must be backed by a verbatim quote.
 `docs/design.md` is the source of truth for schema, pipelines, endpoints and tests. Read the relevant section before building a feature.
 
 ## Layout
