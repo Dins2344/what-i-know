@@ -230,3 +230,141 @@ describe("GET /api/documents/:id/chunks/:chunkId", () => {
     await request(app).get(path).set("Cookie", bob.cookie).expect(404);
   });
 });
+
+// A ready document with an old and a current version, files, chunks and a briefing, plus a
+// conversation where one answer quotes it, one quotes another document and one quotes nothing.
+async function seedForDelete(userId: string) {
+  const [oldChunk, currentChunk] = await seed(userId, "Lease.pdf", [
+    { content: "Rent is 1,200 per month. canary-old-7731", vector: axis(0), current: false },
+    { content: "Rent is 1,350 per month. canary-new-7731", vector: axis(0) },
+  ]);
+  const { rows: ids } = await owner.query(`select document_id, version_id from chunks where id = any($1) order by ordinal, version_id`, [
+    [oldChunk, currentChunk],
+  ]);
+  const documentId = ids[0].document_id as string;
+  const { rows: versions } = await owner.query(`select id, is_current from document_versions where document_id = $1`, [documentId]);
+  const oldVersion = versions.find((v) => !v.is_current).id as string;
+  const currentVersion = versions.find((v) => v.is_current).id as string;
+  for (const v of versions) await owner.query(`insert into document_files (version_id, user_id, bytes) values ($1, $2, '\\x25504446')`, [v.id, userId]);
+  await owner.query(`update document_versions set briefing = '{"summary": []}' where id = $1`, [currentVersion]);
+  // A second chunk on the current version, so counts are not all 1.
+  await owner.query(
+    `insert into chunks (version_id, document_id, user_id, is_current, ordinal, kind, page_start, page_end, content, spans, embedding)
+     select version_id, document_id, user_id, is_current, 1, kind, 2, 2, 'Deposit is 2,400.', spans, embedding from chunks where id = $1`,
+    [currentChunk],
+  );
+  const [otherChunk] = await seed(userId, "Policy.pdf", [{ content: "Leave is 25 days.", vector: axis(1) }]);
+
+  const { rows: [conv] } = await owner.query(`insert into conversations (user_id, title) values ($1, 'Rent') returning id`, [userId]);
+  const message = async (content: string, citeChunk?: string, versionId?: string) => {
+    const { rows: [m] } = await owner.query(
+      `insert into messages (conversation_id, user_id, role, content, parts) values ($1, $2, 'assistant', $3, $4) returning id`,
+      [conv.id, userId, content, JSON.stringify([{ type: "sentence", text: content }])],
+    );
+    if (citeChunk) {
+      await owner.query(`insert into citations (message_id, user_id, chunk_id, version_id, page, quote, sentence) values ($1, $2, $3, $4, 1, 'quoted words', 0)`, [
+        m.id,
+        userId,
+        citeChunk,
+        versionId,
+      ]);
+    }
+    return m.id as string;
+  };
+  return {
+    documentId,
+    oldVersion,
+    currentVersion,
+    conversationId: conv.id as string,
+    citesOld: await message("Rent was 1,200.", oldChunk, oldVersion),
+    citesCurrent: await message("Rent is 1,350.", currentChunk, currentVersion),
+    citesOther: await message("Leave is 25 days.", otherChunk),
+    citesNothing: await message("Hello."),
+  };
+}
+
+const messageRow = async (id: string) =>
+  (await owner.query(`select content, status, parts, (select json_agg(json_build_object('quote', quote, 'chunk', chunk_id)) from citations where message_id = m.id) as citations from messages m where id = $1`, [id]))
+    .rows[0];
+const REDACTED = { content: "This answer used a document you deleted.", status: "source_deleted", parts: null, citations: [{ quote: null, chunk: null }] };
+
+describe("DELETE /api/documents/:id", () => {
+  it("deletes everything about the document, redacts answers that quoted it, and returns a receipt", async () => {
+    const s = await seedForDelete(alice.userId);
+
+    const res = await request(app).delete(`/api/documents/${s.documentId}`).set("Cookie", alice.cookie).set("Origin", origin);
+
+    expect(res.status).toBe(200);
+    expect(res.body.receipt).toEqual({
+      title: "Lease.pdf",
+      versions: 2,
+      files: 2,
+      chunks: 3,
+      embeddings: 3,
+      briefings: 1,
+      answersRedacted: 2,
+    });
+    for (const table of ["document_versions", "document_files", "chunks"]) {
+      const col = table === "document_files" ? "version_id = any($1)" : "document_id = $1";
+      const arg = table === "document_files" ? [s.oldVersion, s.currentVersion] : s.documentId;
+      expect((await owner.query(`select count(*)::int as n from ${table} where ${col}`, [arg])).rows[0].n, table).toBe(0);
+    }
+    expect((await owner.query(`select count(*)::int as n from chunks where content like '%canary-%-7731%'`)).rows[0].n).toBe(0);
+    expect(await messageRow(s.citesOld)).toEqual(REDACTED);
+    expect(await messageRow(s.citesCurrent)).toEqual(REDACTED);
+    expect(await messageRow(s.citesOther)).toMatchObject({ content: "Leave is 25 days.", status: "answered", citations: [{ quote: "quoted words" }] });
+    expect(await messageRow(s.citesNothing)).toMatchObject({ content: "Hello.", status: "answered" });
+    await request(app).get(`/api/documents/${s.documentId}/versions/${s.currentVersion}/file`).set("Cookie", alice.cookie).expect(404);
+    await request(app).get(`/api/documents/${s.documentId}`).set("Cookie", alice.cookie).expect(404);
+  });
+
+  it("removes a queued ingest job for the deleted document", async () => {
+    const up = await upload(alice, pdf("delete-queued"), "queued.pdf").expect(201);
+    await request(app).delete(`/api/documents/${up.body.document.id}`).set("Cookie", alice.cookie).set("Origin", origin).expect(200);
+    const { rows } = await owner.query(`select count(*)::int as n from pgboss.job where data->>'versionId' = $1`, [up.body.version.id]);
+    expect(rows[0].n).toBe(0);
+  });
+
+  it("cannot touch another user's document", async () => {
+    const s = await seedForDelete(alice.userId);
+    await request(app).delete(`/api/documents/${s.documentId}`).set("Cookie", bob.cookie).set("Origin", origin).expect(404);
+    expect((await owner.query(`select count(*)::int as n from chunks where document_id = $1`, [s.documentId])).rows[0].n).toBe(3);
+    expect(await messageRow(s.citesCurrent)).toMatchObject({ status: "answered" });
+  });
+});
+
+describe("DELETE /api/documents/:id/versions/:versionId", () => {
+  it("deletes an old version and redacts only answers that quoted it", async () => {
+    const s = await seedForDelete(alice.userId);
+    const res = await request(app)
+      .delete(`/api/documents/${s.documentId}/versions/${s.oldVersion}`)
+      .set("Cookie", alice.cookie)
+      .set("Origin", origin);
+
+    expect(res.status).toBe(200);
+    expect(res.body.receipt).toEqual({ title: "Lease.pdf", versions: 1, files: 1, chunks: 1, embeddings: 1, briefings: 0, answersRedacted: 1 });
+    expect(await messageRow(s.citesOld)).toEqual(REDACTED);
+    expect(await messageRow(s.citesCurrent)).toMatchObject({ status: "answered" });
+    expect((await owner.query(`select count(*)::int as n from chunks where document_id = $1`, [s.documentId])).rows[0].n).toBe(2);
+  });
+
+  it("refuses to delete the version answers use", async () => {
+    const s = await seedForDelete(alice.userId);
+    const res = await request(app)
+      .delete(`/api/documents/${s.documentId}/versions/${s.currentVersion}`)
+      .set("Cookie", alice.cookie)
+      .set("Origin", origin);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe("This is the version answers use. Delete the whole document, or upload a newer version first.");
+  });
+});
+
+describe("DELETE /api/account", () => {
+  it("also removes the user's queued ingest jobs", async () => {
+    const erin = await signUp(app);
+    const up = await upload(erin, pdf("account-queued"), "erin.pdf").expect(201);
+    await request(app).delete("/api/account").set("Cookie", erin.cookie).set("Origin", origin).expect(204);
+    const { rows } = await owner.query(`select count(*)::int as n from pgboss.job where data->>'versionId' = $1`, [up.body.version.id]);
+    expect(rows[0].n).toBe(0);
+  });
+});

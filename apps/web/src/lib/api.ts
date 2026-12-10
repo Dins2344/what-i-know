@@ -48,6 +48,29 @@ export type Message = {
   dropped: number;
   citations: (Citation & { sentence: number | null })[];
 };
+export type Receipt = {
+  title: string;
+  versions: number;
+  files: number;
+  chunks: number;
+  embeddings: number;
+  briefings: number;
+  answersRedacted: number;
+};
+
+// "Deleted Lease.pdf: 2 versions, 2 files, 212 passages, 212 embeddings, 1 briefing, 3 answers redacted."
+export function receiptText(r: Receipt, what = "Deleted"): string {
+  const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  return `${what} ${r.title}: ${[
+    n(r.versions, "version"),
+    n(r.files, "file"),
+    n(r.chunks, "passage"),
+    n(r.embeddings, "embedding"),
+    n(r.briefings, "briefing"),
+    n(r.answersRedacted, "answer redacted", "answers redacted"),
+  ].join(", ")}.`;
+}
+
 export type ConversationSummary = { id: string; title: string | null; createdAt: string };
 
 export class ApiError extends Error {

@@ -3,15 +3,18 @@
 import type { BriefingLine } from "@app/core";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { api, type Citation, type DocumentDetails, type Version } from "@/lib/api";
+import { api, type Citation, type DocumentDetails, type Receipt, type Version } from "@/lib/api";
 import { displayQuote } from "./citation";
+import { Confirm } from "./confirm";
 
 // pdf.js needs the browser.
 const PdfPage = dynamic(() => import("./pdf-page"), { ssr: false, loading: () => <p className="text-sm text-ink-soft">Opening the document…</p> });
 
 export type Panel = { kind: "document"; documentId: string } | { kind: "source"; citation: Citation } | null;
 
-export function SourcePanel({ panel, onAsk }: { panel: Panel; onAsk: (q: string) => void }) {
+type Deleted = (receipt: Receipt, whole: boolean) => void;
+
+export function SourcePanel({ panel, onAsk, onDeleted }: { panel: Panel; onAsk: (q: string) => void; onDeleted: Deleted }) {
   if (!panel) {
     return (
       <p className="max-w-prose text-sm text-ink-soft">
@@ -20,7 +23,7 @@ export function SourcePanel({ panel, onAsk }: { panel: Panel; onAsk: (q: string)
     );
   }
   return panel.kind === "document" ? (
-    <DocumentView key={panel.documentId} documentId={panel.documentId} onAsk={onAsk} />
+    <DocumentView key={panel.documentId} documentId={panel.documentId} onAsk={onAsk} onDeleted={onDeleted} />
   ) : (
     <SourceView key={`${panel.citation.chunkId}:${panel.citation.quote}`} citation={panel.citation} />
   );
@@ -29,6 +32,7 @@ export function SourcePanel({ panel, onAsk }: { panel: Panel; onAsk: (q: string)
 function useDetails(documentId: string | null) {
   const [details, setDetails] = useState<DocumentDetails | null>(null);
   const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     if (!documentId) return;
     let stop = false;
@@ -49,12 +53,23 @@ function useDetails(documentId: string | null) {
       stop = true;
       clearTimeout(timer);
     };
-  }, [documentId]);
-  return { details, error };
+  }, [documentId, reload]);
+  return { details, error, refresh: () => setReload((n) => n + 1) };
 }
 
-function DocumentView({ documentId, onAsk }: { documentId: string; onAsk: (q: string) => void }) {
-  const { details, error } = useDetails(documentId);
+function DocumentView({ documentId, onAsk, onDeleted }: { documentId: string; onAsk: (q: string) => void; onDeleted: Deleted }) {
+  const { details, error, refresh } = useDetails(documentId);
+  const [failure, setFailure] = useState("");
+  const remove = async (path: string, whole: boolean) => {
+    setFailure("");
+    try {
+      const { receipt } = await api<{ receipt: Receipt }>(path, { method: "DELETE" });
+      onDeleted(receipt, whole);
+      if (!whole) refresh();
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : "The delete didn't go through. Try again.");
+    }
+  };
   if (error) return <p className="text-sm text-alert">{error}</p>;
   if (!details) return <p className="text-sm text-ink-soft">Loading…</p>;
   const latest = details.versions[0];
@@ -65,6 +80,19 @@ function DocumentView({ documentId, onAsk }: { documentId: string; onAsk: (q: st
       <header>
         <h2 className="font-serif text-2xl font-semibold leading-tight break-words">{details.document.title}</h2>
         {latest && <p className="mt-1 text-sm text-ink-soft">{versionLine(latest)}</p>}
+        <Confirm
+          trigger="Delete document"
+          title={`Delete ${details.document.title}?`}
+          body="This removes every version, the original files, the search index and the briefing. Answers that quoted it are redacted. It can't be undone."
+          action="Delete document"
+          onConfirm={() => remove(`/documents/${documentId}`, true)}
+          className="mt-3 text-sm font-semibold text-alert hover:underline"
+        />
+        {failure && (
+          <p role="alert" className="mt-2 text-sm text-alert">
+            {failure}
+          </p>
+        )}
       </header>
 
       {latest?.hiddenText && latest.hiddenText.length > 0 && (
@@ -144,6 +172,20 @@ function DocumentView({ documentId, onAsk }: { documentId: string; onAsk: (q: st
               <li key={v.id}>
                 Version {v.versionNo}: {v.filename}
                 <span className="text-ink-soft">{v.isCurrent ? " (used for answers)" : ` (${statusText(v)})`}</span>
+                {!v.isCurrent && (
+                  <>
+                    {" "}
+                    <Confirm
+                      trigger="Delete"
+                      triggerLabel={`Delete version ${v.versionNo}`}
+                      title={`Delete version ${v.versionNo} of ${details.document.title}?`}
+                      body="This removes the file and its passages from search. Answers that quoted this version are redacted. It can't be undone."
+                      action="Delete version"
+                      onConfirm={() => remove(`/documents/${documentId}/versions/${v.id}`, false)}
+                      className="text-alert hover:underline"
+                    />
+                  </>
+                )}
               </li>
             ))}
           </ol>

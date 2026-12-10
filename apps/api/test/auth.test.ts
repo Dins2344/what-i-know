@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
-import { authDb, db, documents, withUser } from "@app/db";
+import { authDb, boss, db, documents, startQueue, withUser } from "@app/db";
 import pino from "pino";
 import request from "supertest";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { deleteTestUsers, origin, owner, signUp } from "./helpers";
 
 const app = createApp();
+
+beforeAll(() => startQueue());
 
 afterAll(async () => {
   await deleteTestUsers();
@@ -76,8 +78,9 @@ describe("request logging", () => {
     const { cookie } = await signUp(logged);
     const secret = `clause ${randomUUID()}`;
 
-    // The job queue is never started in this file, so the upload fails after the database write:
-    // a real 500 from infrastructure, not a validation error.
+    // Stopping the job queue makes the upload fail after the database write: a real 500 from
+    // infrastructure, not a validation error. This is the last test in the file.
+    await boss.stop({ graceful: false });
     await request(logged)
       .post("/api/documents")
       .set("Cookie", cookie)

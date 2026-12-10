@@ -2,7 +2,19 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, api, ask, type Citation, type ConversationSummary, type DocumentSummary, type Message, postJson } from "@/lib/api";
+import {
+  ApiError,
+  api,
+  ask,
+  type Citation,
+  type ConversationSummary,
+  type DocumentSummary,
+  type Message,
+  postJson,
+  type Receipt,
+  receiptText,
+} from "@/lib/api";
+import { Confirm } from "./confirm";
 import { Conversation, type Live } from "./conversation";
 import { Library } from "./library";
 import { type Panel, SourcePanel } from "./source-panel";
@@ -18,6 +30,7 @@ export function Workspace() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [live, setLive] = useState<Live | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
+  const [notice, setNotice] = useState("");
   const abort = useRef<AbortController | null>(null);
   const source = useRef<HTMLElement>(null);
 
@@ -83,6 +96,20 @@ export function Workspace() {
     }
   }
 
+  async function onDeleted(receipt: Receipt, whole: boolean) {
+    setNotice(receiptText(receipt));
+    if (whole) setPanel(null);
+    loadDocuments();
+    // Answers that quoted it are now redacted.
+    if (active) setMessages((await api<{ messages: Message[] }>(`/conversations/${active}`)).messages);
+  }
+
+  async function deleteConversation(id: string) {
+    await api(`/conversations/${id}`, { method: "DELETE" });
+    if (active === id) open(null);
+    loadConversations();
+  }
+
   async function signOut() {
     await postJson("/auth/sign-out");
     router.replace("/sign-in");
@@ -100,6 +127,14 @@ export function Workspace() {
             Sign out
           </button>
         </div>
+        {notice && (
+          <p role="status" className="border-l-2 border-ink bg-sheet px-3 py-2 text-sm">
+            {notice}{" "}
+            <button type="button" onClick={() => setNotice("")} className="text-ink-soft underline">
+              Dismiss
+            </button>
+          </p>
+        )}
         <Library
           documents={documents}
           selected={panel?.kind === "document" ? panel.documentId : null}
@@ -115,15 +150,24 @@ export function Workspace() {
           </div>
           <ul className="flex flex-col">
             {conversations.map((c) => (
-              <li key={c.id}>
+              <li key={c.id} className="group flex items-center">
                 <button
                   type="button"
                   onClick={() => open(c.id)}
                   aria-current={active === c.id ? "true" : undefined}
-                  className="w-full truncate border-l-2 border-transparent py-1.5 pl-3 text-left text-sm aria-[current]:border-ink aria-[current]:bg-sheet hover:bg-sheet"
+                  className="min-w-0 flex-1 truncate border-l-2 border-transparent py-1.5 pl-3 text-left text-sm aria-[current]:border-ink aria-[current]:bg-sheet hover:bg-sheet"
                 >
                   {c.title ?? "New conversation"}
                 </button>
+                <Confirm
+                  trigger="Delete"
+                  triggerLabel={`Delete conversation: ${c.title ?? "New conversation"}`}
+                  title="Delete this conversation?"
+                  body="Its questions and answers are removed. Your documents are not affected."
+                  action="Delete conversation"
+                  onConfirm={() => deleteConversation(c.id)}
+                  className="px-2 text-xs text-ink-soft group-hover:opacity-100 focus-visible:opacity-100 hover:text-alert [@media(hover:hover)]:opacity-0"
+                />
               </li>
             ))}
           </ul>
@@ -145,7 +189,7 @@ export function Workspace() {
       </main>
 
       <aside ref={source} aria-label="Source" className="min-h-0 overflow-y-auto border-t border-rule bg-sheet px-6 py-6 lg:border-t-0 lg:border-l">
-        <SourcePanel panel={panel} onAsk={onAsk} />
+        <SourcePanel panel={panel} onAsk={onAsk} onDeleted={onDeleted} />
       </aside>
     </div>
   );

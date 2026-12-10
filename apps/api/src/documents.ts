@@ -3,14 +3,17 @@ import { createHash } from "node:crypto";
 import {
   boss,
   chunks,
+  citations,
   documentFiles,
   documents,
   documentVersions,
   INGEST,
   type IngestJob,
+  messages,
+  type Tx,
   withUser,
 } from "@app/db";
-import { and, desc, eq, max } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, max, or } from "drizzle-orm";
 import { type RequestHandler, Router } from "express";
 import multer from "multer";
 import { z } from "zod";
@@ -205,3 +208,83 @@ documentsRouter.get("/:id/chunks/:chunkId", async (req, res) => {
   if (!chunk) throw new HttpError(404, "Passage not found");
   res.json({ chunk });
 });
+
+documentsRouter.delete("/:id", async (req, res) => {
+  const { id } = params(docParams, req.params);
+  const result = await withUser(userId(res), async (tx) => {
+    const [doc] = await tx.select({ title: documents.title }).from(documents).where(eq(documents.id, id)).for("update");
+    if (!doc) return null;
+    const versionIds = (await tx.select({ id: documentVersions.id }).from(documentVersions).where(eq(documentVersions.documentId, id))).map(
+      (v) => v.id,
+    );
+    const receipt = await erase(tx, doc.title, versionIds);
+    await tx.delete(documents).where(eq(documents.id, id)); // versions, files, chunks and diffs cascade
+    return { receipt, versionIds };
+  });
+  if (!result) throw new HttpError(404, "Document not found");
+  for (const versionId of result.versionIds) await dropJobs({ versionId });
+  res.json({ receipt: result.receipt });
+});
+
+documentsRouter.delete("/:id/versions/:versionId", async (req, res) => {
+  const { id, versionId } = params(fileParams, req.params);
+  const result = await withUser(userId(res), async (tx) => {
+    const [doc] = await tx.select({ title: documents.title }).from(documents).where(eq(documents.id, id)).for("update");
+    const [version] = await tx
+      .select({ isCurrent: documentVersions.isCurrent })
+      .from(documentVersions)
+      .where(and(eq(documentVersions.id, versionId), eq(documentVersions.documentId, id)));
+    if (!doc || !version) return null;
+    if (version.isCurrent) {
+      throw new HttpError(409, "This is the version answers use. Delete the whole document, or upload a newer version first.");
+    }
+    const receipt = await erase(tx, doc.title, [versionId]);
+    await tx.delete(documentVersions).where(eq(documentVersions.id, versionId)); // files, chunks and diffs cascade
+    return { receipt };
+  });
+  if (!result) throw new HttpError(404, "Version not found");
+  await dropJobs({ versionId });
+  res.json({ receipt: result.receipt });
+});
+
+const REDACTED = "This answer used a document you deleted.";
+
+// Runs in the delete's transaction, before the rows go: answers that quoted these versions lose
+// their text and quotes (an answer is only shown with its evidence), and the receipt counts what
+// is about to be deleted.
+async function erase(tx: Tx, title: string, versionIds: string[]) {
+  const cited = await tx
+    .selectDistinct({ id: citations.messageId })
+    .from(citations)
+    .leftJoin(chunks, eq(chunks.id, citations.chunkId))
+    .where(or(inArray(citations.versionId, versionIds), inArray(chunks.versionId, versionIds)));
+  const messageIds = cited.map((c) => c.id);
+  if (messageIds.length) {
+    await tx.update(messages).set({ content: REDACTED, status: "source_deleted", parts: null }).where(inArray(messages.id, messageIds));
+    await tx.update(citations).set({ quote: null }).where(inArray(citations.messageId, messageIds));
+  }
+  const n = async (q: Promise<{ n: number }[]>) => (await q)[0]?.n ?? 0;
+  const chunkCount = await n(tx.select({ n: count() }).from(chunks).where(inArray(chunks.versionId, versionIds)));
+  return {
+    title,
+    versions: versionIds.length,
+    files: await n(tx.select({ n: count() }).from(documentFiles).where(inArray(documentFiles.versionId, versionIds))),
+    chunks: chunkCount,
+    embeddings: chunkCount, // one per chunk
+    briefings: await n(
+      tx
+        .select({ n: count() })
+        .from(documentVersions)
+        .where(and(inArray(documentVersions.id, versionIds), isNotNull(documentVersions.briefing))),
+    ),
+    answersRedacted: messageIds.length,
+  };
+}
+
+// Queued ingest jobs for deleted versions (or a deleted user). The queue lives on its own
+// connection, so this runs after the delete commits; a job already running finds its rows gone
+// and ends.
+export async function dropJobs(match: { versionId: string } | { userId: string }) {
+  const jobs = await boss.findJobs<IngestJob>(INGEST, { data: match, queued: true });
+  if (jobs.length) await boss.deleteJob(INGEST, jobs.map((j) => j.id));
+}

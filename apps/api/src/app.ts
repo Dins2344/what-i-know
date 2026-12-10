@@ -6,7 +6,7 @@ import pino, { type Logger } from "pino";
 import { pinoHttp } from "pino-http";
 import { auth, requireUser, userId } from "./auth";
 import { type Ai, conversationsRouter, liveAi } from "./conversations";
-import { documentsRouter } from "./documents";
+import { documentsRouter, dropJobs } from "./documents";
 import { errorHandler } from "./errors";
 
 export type { Ai };
@@ -39,6 +39,7 @@ export function createApp(logger: Logger = pino(), ai: Ai = liveAi) {
   // Deleting the user row cascades to sessions, documents, versions, files, chunks and conversations.
   app.delete("/api/account", requireUser, async (_req, res) => {
     await authDb.delete(user).where(eq(user.id, userId(res)));
+    await dropJobs({ userId: userId(res) });
     res.status(204).end();
   });
 

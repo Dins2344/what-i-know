@@ -14,6 +14,7 @@ type Props = {
 export function Library({ documents, selected, onOpen, onUploaded }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const yes = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState<{ file: File; match: DocumentSummary } | null>(null);
   const [message, setMessage] = useState<{ text: string; documentId?: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,6 +47,7 @@ export function Library({ documents, selected, onOpen, onUploaded }: Props) {
     if (match) {
       setPending({ file, match });
       dialog.current?.showModal();
+      yes.current?.focus(); // React's autoFocus doesn't reach a dialog opened later
     } else {
       send(file);
     }
@@ -147,7 +149,7 @@ export function Library({ documents, selected, onOpen, onUploaded }: Props) {
           <button value="separate" className="rounded border border-rule px-4 py-2 text-sm font-semibold">
             No, keep it separate
           </button>
-          <button value="version" autoFocus className="rounded bg-ink px-4 py-2 text-sm font-semibold text-white">
+          <button ref={yes} value="version" className="rounded bg-ink px-4 py-2 text-sm font-semibold text-white">
             Yes, it&apos;s a new version
           </button>
         </form>
