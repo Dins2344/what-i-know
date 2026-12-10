@@ -14,5 +14,8 @@
     "mammoth": "^1.13.1",
     "mupdf": "^1.28.6",
     "pino": "^10.4.0"
+  },
+  "devDependencies": {
+    "jszip": "^3.10.2"
   }
 }

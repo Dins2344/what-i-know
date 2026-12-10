@@ -139,6 +139,10 @@ importers:
       pino:
         specifier: ^10.4.0
         version: 10.4.0
+    devDependencies:
+      jszip:
+        specifier: ^3.10.2
+        version: 3.10.2
 
   packages/ai:
     dependencies:
