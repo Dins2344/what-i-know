@@ -157,7 +157,7 @@ Known gaps:
 
 ## AI setup
 
-The code was written with Claude Code, under rules in [CLAUDE.md](CLAUDE.md):
+The code was written with Claude Code, under rules in [CLAUDE.md](CLAUDE.md). It is a short index that imports one file per topic from [docs/agents/](docs/agents/): invariants, project, workflow, testing, code, production and git.
 
 - **Source of truth.** The design doc [docs/design.md](docs/design.md) is the reference for every feature.
 - **Invariants.** Six rules can't be broken: privacy, no document text outside the boundary, no unverified claims, one current version, delete means gone, and source text treated as data.
