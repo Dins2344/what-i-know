@@ -17,13 +17,13 @@ Internal packages export TypeScript source directly; api and worker run under `t
 ## Commands
 
 - `pnpm dev`: web :3000, api :4000, worker (needs Postgres: `docker compose up -d db`)
-- `pnpm typecheck` / `pnpm test` (Vitest, root)
+- `pnpm typecheck` / `pnpm test` (Vitest, root; DB tests need `docker compose up -d db`)
 - `pnpm db:generate` / `pnpm db:migrate`
 - `docker compose up --build`: everything
 
 ## Non-negotiable invariants
 
-1. **Privacy.** Every user table has `user_id` and a forced RLS policy. All queries go through `withUser(userId, tx => ...)`. The app connects as `app_user` (no BYPASSRLS); never query as the owner role outside migrations.
+1. **Privacy.** Every user table has `user_id` and a forced RLS policy. All queries go through `withUser(userId, tx => ...)`. The app connects as `app_user` (no BYPASSRLS); never query as the owner role outside migrations. A new user table needs its grant and `owner_only` policy in a SQL migration (the catalog test in `packages/db/test/rls.test.ts` fails otherwise), and child tables reference `(parent_id, user_id)` so rows can't point across tenants.
 2. **No document text leaves the boundary.** Not in logs (pino redaction), not in job payloads (IDs only), not in error messages to the browser. Only Anthropic and Voyage see document text.
 3. **No unverified claims.** A sentence is shown only if each of its quotes is a normalized substring of its cited chunk. Failing sentences are dropped and counted; if none survive, answer "not found".
 4. **One current version.** New versions index with `is_current = false`; the swap of version + chunks happens in one transaction.
