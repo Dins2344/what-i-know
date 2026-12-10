@@ -1,26 +1,66 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Yellow is reserved for verified quotes: it means "found in your document". */
+@theme {
+  --color-paper: #f7f8fa;
+  --color-sheet: #ffffff;
+  --color-ink: #17233a;
+  --color-ink-soft: #55607a;
+  --color-rule: #dde1e8;
+  --color-mark: #ffe45c;
+  --color-link: #2f5bd3;
+  --color-alert: #b42318;
+  --color-alert-wash: #fdf0ee;
+  --font-sans: var(--font-public-sans), system-ui, sans-serif;
+  --font-serif: var(--font-source-serif), Georgia, serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: light;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-link);
+  outline-offset: 2px;
+}
+
+mark,
+.quote {
+  background: var(--color-mark);
+  color: var(--color-ink);
+}
+
+/* Highlights drawn into the PDF text layer, which is otherwise transparent. */
+/* The text layer is its own stacking context, so it is the layer that multiplies onto the canvas:
+   the printed glyphs below then show through the yellow. */
+.react-pdf__Page__textContent {
+  mix-blend-mode: multiply;
+}
+.react-pdf__Page__textContent mark {
+  background: var(--color-mark);
+  color: transparent;
+  padding: 1px 0;
+}
+
+/* Keeps scrolling over a modal or its backdrop from moving the page behind it. */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: rgb(23 35 58 / 0.4);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
 }

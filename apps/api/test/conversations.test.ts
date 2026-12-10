@@ -185,6 +185,17 @@ describe("asking a question", () => {
     ]);
   });
 
+  it("asks the user to wait when a model provider is rate-limiting, instead of a generic error", async () => {
+    answerEvents = async function* () {
+      yield* [];
+      throw Object.assign(new Error("Too Many Requests"), { statusCode: 429 }); // Voyage's shape
+    };
+    const id = await newConversation(alice);
+    expect(await ask(alice, id, "What is the notice period?")).toEqual([
+      ["error", { message: "Too many questions right now. Wait a minute and ask again." }],
+    ]);
+  });
+
   it("never searches another user's documents", async () => {
     const id = await newConversation(bob);
     score = 0.9;

@@ -2,6 +2,7 @@ import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import {
   boss,
+  chunks,
   documentFiles,
   documents,
   documentVersions,
@@ -9,7 +10,7 @@ import {
   type IngestJob,
   withUser,
 } from "@app/db";
-import { desc, eq, max } from "drizzle-orm";
+import { and, desc, eq, max } from "drizzle-orm";
 import { type RequestHandler, Router } from "express";
 import multer from "multer";
 import { z } from "zod";
@@ -130,4 +131,77 @@ documentsRouter.get("/", async (_req, res) => {
   );
   rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   res.json({ documents: rows });
+});
+
+function params<T extends z.ZodType>(schema: T, p: unknown): z.infer<T> {
+  const parsed = schema.safeParse(p);
+  if (!parsed.success) throw new HttpError(400, "That document link isn't valid");
+  return parsed.data;
+}
+const docParams = z.object({ id: z.uuid() });
+const fileParams = z.object({ id: z.uuid(), versionId: z.uuid() });
+const chunkParams = z.object({ id: z.uuid(), chunkId: z.uuid() });
+
+// Everything the document page shows: each version with its status, briefing and findings.
+documentsRouter.get("/:id", async (req, res) => {
+  const { id } = params(docParams, req.params);
+  const found = await withUser(userId(res), async (tx) => {
+    const [document] = await tx
+      .select({ id: documents.id, title: documents.title, createdAt: documents.createdAt })
+      .from(documents)
+      .where(eq(documents.id, id));
+    if (!document) return null;
+    const versions = await tx
+      .select({
+        id: documentVersions.id,
+        versionNo: documentVersions.versionNo,
+        filename: documentVersions.filename,
+        mimeType: documentVersions.mimeType,
+        sizeBytes: documentVersions.sizeBytes,
+        status: documentVersions.status,
+        progress: documentVersions.progress,
+        isCurrent: documentVersions.isCurrent,
+        pageCount: documentVersions.pageCount,
+        error: documentVersions.error,
+        briefing: documentVersions.briefing,
+        hiddenText: documentVersions.hiddenText,
+        pageFlags: documentVersions.pageFlags,
+        createdAt: documentVersions.createdAt,
+      })
+      .from(documentVersions)
+      .where(eq(documentVersions.documentId, id))
+      .orderBy(desc(documentVersions.versionNo));
+    return { document, versions };
+  });
+  if (!found) throw new HttpError(404, "Document not found");
+  res.json(found);
+});
+
+// The original file, for the viewer. Browsers must not sniff or cache it: it is the user's private
+// document.
+documentsRouter.get("/:id/versions/:versionId/file", async (req, res) => {
+  const { id, versionId } = params(fileParams, req.params);
+  const [file] = await withUser(userId(res), (tx) =>
+    tx
+      .select({ bytes: documentFiles.bytes, mimeType: documentVersions.mimeType })
+      .from(documentVersions)
+      .innerJoin(documentFiles, eq(documentFiles.versionId, documentVersions.id))
+      .where(and(eq(documentVersions.id, versionId), eq(documentVersions.documentId, id))),
+  );
+  if (!file) throw new HttpError(404, "File not found");
+  res.set({ "Content-Type": file.mimeType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+  res.send(file.bytes);
+});
+
+// A cited chunk's text: the viewer shows it for files it can't render (Word) or that are gone.
+documentsRouter.get("/:id/chunks/:chunkId", async (req, res) => {
+  const { id, chunkId } = params(chunkParams, req.params);
+  const [chunk] = await withUser(userId(res), (tx) =>
+    tx
+      .select({ id: chunks.id, content: chunks.content, pageStart: chunks.pageStart, pageEnd: chunks.pageEnd, kind: chunks.kind })
+      .from(chunks)
+      .where(and(eq(chunks.id, chunkId), eq(chunks.documentId, id))),
+  );
+  if (!chunk) throw new HttpError(404, "Passage not found");
+  res.json({ chunk });
 });

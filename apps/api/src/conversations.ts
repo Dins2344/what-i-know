@@ -223,8 +223,11 @@ async function streamAnswer(res: Response, ai: Ai, uid: string, cid: string, que
     });
     send("done", { messageId, dropped });
   } catch (err) {
-    res.err = err as Error; // logged by type and code only
-    send("error", { message: "Something went wrong. Please try again." });
+    res.err = err as Error; // logged by type, code and status only
+    // Anthropic's errors carry status, Voyage's statusCode.
+    const { status, statusCode } = err as { status?: number; statusCode?: number };
+    const busy = status === 429 || statusCode === 429;
+    send("error", { message: busy ? "Too many questions right now. Wait a minute and ask again." : "Something went wrong. Please try again." });
   }
   res.end();
 }

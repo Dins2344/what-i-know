@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@app/core"],
+  transpilePackages: ["@app/core", "@app/ai"],
   // One origin for the browser: /api/* goes to Express, so no CORS and first-party cookies.
   // Read at build time: the Docker image bakes in http://api:4000.
   async rewrites() {

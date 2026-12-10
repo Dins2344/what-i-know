@@ -1,0 +1,249 @@
+"use client";
+
+import type { BriefingLine } from "@app/core";
+import dynamic from "next/dynamic";
+import { useEffect, useState } from "react";
+import { api, type Citation, type DocumentDetails, type Version } from "@/lib/api";
+import { displayQuote } from "./citation";
+
+// pdf.js needs the browser.
+const PdfPage = dynamic(() => import("./pdf-page"), { ssr: false, loading: () => <p className="text-sm text-ink-soft">Opening the document…</p> });
+
+export type Panel = { kind: "document"; documentId: string } | { kind: "source"; citation: Citation } | null;
+
+export function SourcePanel({ panel, onAsk }: { panel: Panel; onAsk: (q: string) => void }) {
+  if (!panel) {
+    return (
+      <p className="max-w-prose text-sm text-ink-soft">
+        Pick a document to see its briefing, or click a quote under an answer to see it on its page.
+      </p>
+    );
+  }
+  return panel.kind === "document" ? (
+    <DocumentView key={panel.documentId} documentId={panel.documentId} onAsk={onAsk} />
+  ) : (
+    <SourceView key={`${panel.citation.chunkId}:${panel.citation.quote}`} citation={panel.citation} />
+  );
+}
+
+function useDetails(documentId: string | null) {
+  const [details, setDetails] = useState<DocumentDetails | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!documentId) return;
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        const d = await api<DocumentDetails>(`/documents/${documentId}`);
+        if (stop) return;
+        setDetails(d);
+        // Keep the page current while a version is still being read.
+        if (d.versions.some((v) => v.status !== "ready" && v.status !== "failed")) timer = setTimeout(load, 2000);
+      } catch {
+        if (!stop) setError("This document couldn't be loaded. It may have been deleted.");
+      }
+    };
+    load();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [documentId]);
+  return { details, error };
+}
+
+function DocumentView({ documentId, onAsk }: { documentId: string; onAsk: (q: string) => void }) {
+  const { details, error } = useDetails(documentId);
+  if (error) return <p className="text-sm text-alert">{error}</p>;
+  if (!details) return <p className="text-sm text-ink-soft">Loading…</p>;
+  const latest = details.versions[0];
+  const briefing = latest?.briefing;
+
+  return (
+    <article className="flex flex-col gap-6">
+      <header>
+        <h2 className="font-serif text-2xl font-semibold leading-tight break-words">{details.document.title}</h2>
+        {latest && <p className="mt-1 text-sm text-ink-soft">{versionLine(latest)}</p>}
+      </header>
+
+      {latest?.hiddenText && latest.hiddenText.length > 0 && (
+        <section className="rounded border border-alert/30 bg-alert-wash p-4">
+          <h3 className="font-semibold text-alert">Hidden text found</h3>
+          <p className="mt-1 text-sm">
+            This file contains text a reader can&apos;t see. It was kept out of answers. Check whether the author meant it to be there.
+          </p>
+          <ul className="mt-3 flex flex-col gap-2 text-sm">
+            {latest.hiddenText.map((h, i) => (
+              <li key={i}>
+                <span className="text-ink-soft">
+                  Page {h.page}, {h.reason === "invisible" ? "invisible" : h.reason === "tiny" ? "too small to read" : "outside the page"}:
+                </span>{" "}
+                <q className="font-serif">{h.text}</q>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {latest?.pageFlags && latest.pageFlags.length > 0 && (
+        <section>
+          <h3 className="font-semibold">Pages read from images</h3>
+          <ul className="mt-2 flex flex-col gap-1 text-sm text-ink-soft">
+            {latest.pageFlags.map((f) => (
+              <li key={f.page}>
+                Page {f.page}:{" "}
+                {f.issue === "scanned"
+                  ? "scanned, so answers from it can't be checked against a text layer."
+                  : f.issue === "table-unverified"
+                    ? "a table that couldn't be read reliably, so its plain text was used."
+                    : "nothing could be read."}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {briefing ? (
+        <>
+          <BriefingList title="In short" lines={briefing.summary} />
+          <BriefingList title="Who is involved" lines={briefing.parties} />
+          <BriefingList title="Dates" lines={briefing.dates} />
+          <BriefingList title="Amounts" lines={briefing.amounts} />
+          <BriefingList title="Obligations" lines={briefing.obligations} />
+          <BriefingList title="Worth a closer look" lines={briefing.unusualTerms} />
+          {briefing.dropped > 0 && (
+            <p className="text-sm text-ink-soft">
+              {briefing.dropped} briefing {briefing.dropped === 1 ? "point was" : "points were"} left out because the quote couldn&apos;t be found in the document.
+            </p>
+          )}
+          {briefing.questions.length > 0 && (
+            <section>
+              <h3 className="font-semibold">Questions to ask</h3>
+              <ul className="mt-2 flex flex-col gap-2">
+                {briefing.questions.map((q) => (
+                  <li key={q}>
+                    <button type="button" onClick={() => onAsk(q)} className="text-left font-serif text-link hover:underline">
+                      {q}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      ) : (
+        latest?.status === "ready" && <p className="text-sm text-ink-soft">No briefing could be written for this document.</p>
+      )}
+
+      {details.versions.length > 1 && (
+        <section>
+          <h3 className="font-semibold">Versions</h3>
+          <ol className="mt-2 flex flex-col gap-1 text-sm">
+            {details.versions.map((v) => (
+              <li key={v.id}>
+                Version {v.versionNo}: {v.filename}
+                <span className="text-ink-soft">{v.isCurrent ? " (used for answers)" : ` (${statusText(v)})`}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </article>
+  );
+}
+
+function BriefingList({ title, lines }: { title: string; lines: BriefingLine[] }) {
+  if (lines.length === 0) return null;
+  return (
+    <section>
+      <h3 className="font-semibold">{title}</h3>
+      <ul className="mt-2 flex flex-col gap-3">
+        {lines.map((l, i) => (
+          <li key={i} className="font-serif leading-relaxed">
+            {l.text}
+            <span className="mt-0.5 block text-sm">
+              <span className="quote box-decoration-clone px-0.5">“{l.quote}”</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function SourceView({ citation }: { citation: Citation }) {
+  const { details, error } = useDetails(citation.documentId);
+  const version = details?.versions.find((v) => v.id === citation.versionId);
+  const [chunk, setChunk] = useState<string | null>(null);
+  const isPdf = version?.mimeType === "application/pdf";
+
+  useEffect(() => {
+    if (!version || isPdf || !citation.chunkId) return;
+    api<{ chunk: { content: string } }>(`/documents/${citation.documentId}/chunks/${citation.chunkId}`)
+      .then((r) => setChunk(r.chunk.content))
+      .catch(() => setChunk(null));
+  }, [version, isPdf, citation.documentId, citation.chunkId]);
+
+  return (
+    <article className="flex flex-col gap-4">
+      <header>
+        <h2 className="font-serif text-xl font-semibold break-words">{citation.title}</h2>
+        <p className="mt-1 text-sm text-ink-soft">
+          {citation.versionNo ? `Version ${citation.versionNo}, ` : ""}page {citation.page}
+          {version && !version.isCurrent ? ". A newer version of this document has since been uploaded." : ""}
+        </p>
+        <p className="mt-3 text-sm">
+          <span className="quote box-decoration-clone px-0.5 font-serif">“{displayQuote(citation.quote ?? "")}”</span>
+        </p>
+      </header>
+      {error && <p className="text-sm text-alert">{error}</p>}
+      {version && isPdf && citation.page && (
+        <PdfPage url={`/api/documents/${citation.documentId}/versions/${citation.versionId}/file`} page={citation.page} quote={citation.quote ?? ""} />
+      )}
+      {version && !isPdf && chunk !== null && (
+        <p className="whitespace-pre-wrap rounded border border-rule bg-sheet p-4 font-serif leading-relaxed">
+          <Highlighted text={chunk} quote={citation.quote ?? ""} />
+        </p>
+      )}
+    </article>
+  );
+}
+
+// Marks the quote in plain text: a case-insensitive match is enough here, since the server
+// already checked the quote against this passage.
+function Highlighted({ text, quote }: { text: string; quote: string }) {
+  const at = quote ? text.toLowerCase().indexOf(quote.toLowerCase()) : -1;
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark>{text.slice(at, at + quote.length)}</mark>
+      {text.slice(at + quote.length)}
+    </>
+  );
+}
+
+export function statusText(v: Pick<Version, "status" | "progress" | "error">): string {
+  switch (v.status) {
+    case "queued":
+      return "Waiting to be read";
+    case "parsing":
+      return v.progress.pagesTotal ? `Reading pages, ${v.progress.pagesDone ?? 0} of ${v.progress.pagesTotal}` : "Reading the file";
+    case "embedding":
+      return "Indexing for search";
+    case "ready":
+      return "Ready";
+    case "failed":
+      return v.error ?? "Couldn't be read";
+  }
+}
+
+const versionLine = (v: Version) =>
+  [
+    v.versionNo > 1 ? `Version ${v.versionNo}` : null,
+    v.pageCount ? `${v.pageCount} ${v.pageCount === 1 ? "page" : "pages"}` : null,
+    v.status === "ready" ? null : statusText(v),
+  ]
+    .filter(Boolean)
+    .join(", ") || "Ready";

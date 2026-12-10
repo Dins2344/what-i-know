@@ -10,11 +10,13 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "next": "16.5.1",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
+    "@app/ai": "workspace:*",
     "@app/core": "workspace:*",
     "@tanstack/react-query": "^5.108.7",
+    "next": "16.5.1",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "react-pdf": "^11.1.0"
   },
   "devDependencies": {

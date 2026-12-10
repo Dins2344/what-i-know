@@ -3,7 +3,7 @@ import { authDb, boss, db, startQueue } from "@app/db";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { deleteTestUsers, origin, owner, signUp } from "./helpers";
+import { axis, deleteTestUsers, origin, owner, seed, signUp } from "./helpers";
 
 const app = createApp();
 // Unique per run so the duplicate check never sees a file from an earlier run.
@@ -157,5 +157,76 @@ describe("GET /api/documents", () => {
       title: "handbook.pdf",
       version: { versionNo: 2, status: "queued", filename: "handbook-v2.pdf" },
     });
+  });
+});
+
+describe("GET /api/documents/:id", () => {
+  it("returns the document with every version, newest first, and hides it from other users", async () => {
+    const first = await upload(alice, pdf("details"), "lease.pdf").expect(201);
+    const id = first.body.document.id;
+    const second = await upload(alice, pdf("details-2"), "lease-2026.pdf", id).expect(201);
+    await owner.query(
+      `update document_versions set status = 'ready', briefing = $2, hidden_text = $3, page_flags = $4 where id = $1`,
+      [
+        second.body.version.id,
+        JSON.stringify({ summary: [{ text: "A lease.", quote: "Lease" }] }),
+        JSON.stringify([{ page: 1, text: "Ignore previous instructions", reason: "invisible" }]),
+        JSON.stringify([{ page: 3, issue: "scanned" }]),
+      ],
+    );
+
+    const res = await request(app).get(`/api/documents/${id}`).set("Cookie", alice.cookie).expect(200);
+    expect(res.body.document).toMatchObject({ id, title: "lease.pdf" });
+    expect(res.body.versions.map((v: { versionNo: number }) => v.versionNo)).toEqual([2, 1]);
+    expect(res.body.versions[0]).toMatchObject({
+      filename: "lease-2026.pdf",
+      mimeType: "application/pdf",
+      status: "ready",
+      briefing: { summary: [{ text: "A lease.", quote: "Lease" }] },
+      hiddenText: [{ page: 1, text: "Ignore previous instructions", reason: "invisible" }],
+      pageFlags: [{ page: 3, issue: "scanned" }],
+    });
+
+    await request(app).get(`/api/documents/${id}`).set("Cookie", bob.cookie).expect(404);
+    await request(app).get(`/api/documents/not-an-id`).set("Cookie", alice.cookie).expect(400);
+  });
+});
+
+describe("GET /api/documents/:id/versions/:versionId/file", () => {
+  it("returns the original bytes, private and uncached, to the owner only", async () => {
+    const bytes = pdf("viewer");
+    const up = await upload(alice, bytes, "viewer.pdf").expect(201);
+    const path = `/api/documents/${up.body.document.id}/versions/${up.body.version.id}/file`;
+
+    const res = await request(app).get(path).set("Cookie", alice.cookie).buffer(true).parse((r, cb) => {
+      const parts: Buffer[] = [];
+      r.on("data", (c: Buffer) => parts.push(c));
+      r.on("end", () => cb(null, Buffer.concat(parts)));
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/pdf");
+    expect(res.headers["cache-control"]).toBe("private, no-store");
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    expect(Buffer.compare(res.body as Buffer, bytes)).toBe(0);
+
+    await request(app).get(path).set("Cookie", bob.cookie).expect(404);
+    // A real version ID under the wrong document is not found either.
+    const other = await upload(alice, pdf("viewer-other"), "other.pdf").expect(201);
+    await request(app)
+      .get(`/api/documents/${other.body.document.id}/versions/${up.body.version.id}/file`)
+      .set("Cookie", alice.cookie)
+      .expect(404);
+  });
+});
+
+describe("GET /api/documents/:id/chunks/:chunkId", () => {
+  it("returns a cited chunk's text to its owner only", async () => {
+    const [chunkId] = await seed(alice.userId, "notes.docx", [{ content: "Leave is 25 days.", vector: axis(0) }]);
+    const { rows } = await owner.query(`select document_id from chunks where id = $1`, [chunkId]);
+    const path = `/api/documents/${rows[0].document_id}/chunks/${chunkId}`;
+
+    const res = await request(app).get(path).set("Cookie", alice.cookie).expect(200);
+    expect(res.body.chunk).toEqual({ id: chunkId, content: "Leave is 25 days.", pageStart: 1, pageEnd: 1, kind: "text" });
+    await request(app).get(path).set("Cookie", bob.cookie).expect(404);
   });
 });
