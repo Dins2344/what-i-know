@@ -115,6 +115,7 @@ export const documentVersions = pgTable(
     isCurrent: boolean().notNull().default(false),
     briefing: jsonb(), // summary, parties, dates, amounts, suggested questions
     hiddenText: jsonb(), // spans found and kept out of the index
+    pageFlags: jsonb(), // pages read by vision: scanned, table not verified, unreadable
     docEmbedding: vector({ dimensions: 1024 }), // mean of chunk vectors, for version matching
     error: text(),
     createdAt: createdAt(),

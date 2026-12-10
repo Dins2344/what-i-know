@@ -6,7 +6,9 @@ import type { Line, ParsedPdf } from "./pdf";
 const HEADING_SCALE = 1.15; // a line this much larger than body text is a heading
 const MAX_BOLD_HEADING = 100; // a bold body-size line shorter than this, not ending in punctuation, is a heading
 
-export function pdfBlocks(pdf: ParsedPdf): Block[] {
+// vision: blocks Claude read from table and scanned page images, by page number. A table page
+// without them keeps its text-layer rows; a scanned page without them is skipped.
+export function pdfBlocks(pdf: ParsedPdf, vision = new Map<number, Block[]>()): Block[] {
   const textLines = pdf.pages.filter((p) => p.kind === "text").flatMap((p) => p.lines);
   const body = bodySize(textLines);
   const isHeading = (l: Line) =>
@@ -16,12 +18,15 @@ export function pdfBlocks(pdf: ParsedPdf): Block[] {
 
   const blocks: Block[] = [];
   for (const page of pdf.pages) {
-    // ponytail: table pages go in as plain lines; the vision step replaces them with markdown rows.
+    const read = vision.get(page.page);
+    if (read) {
+      blocks.push(...read);
+      continue;
+    }
     if (page.kind === "table") {
       blocks.push({ type: "table", headerRows: 1, parts: tableRows(page.lines, page.page) });
       continue;
     }
-    // Scanned pages have no text layer; the vision step reads them.
     if (page.kind === "scanned") continue;
     for (const line of page.lines) {
       const part = toPart(line, page.page);
@@ -62,8 +67,9 @@ function tableRows(lines: Line[], page: number): Part[] {
 
 const toPart = (l: Line, page: number): Part => ({ text: l.text, page, bbox: l.bbox });
 
-// TXT and Markdown. Neither has pages, so everything is page 1. Plain text gets no heading guesses.
-export function textBlocks(source: string, kind: "txt" | "md"): Block[] {
+// TXT and Markdown, which have no pages (page 1), or Markdown Claude read from one PDF page.
+// Plain text gets no heading guesses.
+export function textBlocks(source: string, kind: "txt" | "md", page = 1): Block[] {
   const blocks: Block[] = [];
   let open = false; // whether the last text block can take more lines
   for (const raw of source.replace(/\r\n?/g, "\n").split("\n")) {
@@ -73,19 +79,19 @@ export function textBlocks(source: string, kind: "txt" | "md"): Block[] {
     if (!line.trim()) {
       open = false;
     } else if (heading) {
-      blocks.push({ type: "heading", level: heading[1]!.length, parts: [{ text: heading[2]!, page: 1 }] });
+      blocks.push({ type: "heading", level: heading[1]!.length, parts: [{ text: heading[2]!, page }] });
       open = false;
     } else if (kind === "md" && line.trimStart().startsWith("|")) {
-      if (last?.type === "table" && open) last.parts.push({ text: line, page: 1 });
-      else blocks.push({ type: "table", headerRows: 1, parts: [{ text: line, page: 1 }] });
+      if (last?.type === "table" && open) last.parts.push({ text: line, page });
+      else blocks.push({ type: "table", headerRows: 1, parts: [{ text: line, page }] });
       const table = blocks.at(-1)!;
       if (table.type === "table" && table.parts.length === 2 && /^\s*\|?(\s*:?-+:?\s*\|)+\s*:?-*:?\s*\|?\s*$/.test(line)) {
         table.headerRows = 2; // header row plus the |---| separator
       }
       open = true;
     } else {
-      if (last?.type === "text" && open) last.parts.push({ text: line, page: 1 });
-      else blocks.push({ type: "text", parts: [{ text: line, page: 1 }] });
+      if (last?.type === "text" && open) last.parts.push({ text: line, page });
+      else blocks.push({ type: "text", parts: [{ text: line, page }] });
       open = true;
     }
   }

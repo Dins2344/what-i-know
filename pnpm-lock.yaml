@@ -158,9 +158,15 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^1.19.0
         version: 1.19.0(zod@4.6.7)
+      '@app/core':
+        specifier: workspace:*
+        version: link:../core
       voyageai:
         specifier: ^0.6.1
         version: 0.6.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/core:
     dependencies:

@@ -43,6 +43,15 @@ export function parsePdf(bytes: Uint8Array): ParsedPdf {
   return { pageCount, pages, hidden };
 }
 
+// Pages as PNG images at 150 dpi, for Claude to read. Pages are 1-based.
+export function renderPages(bytes: Uint8Array, pageNos: number[]): Uint8Array[] {
+  const doc = mupdf.Document.openDocument(bytes, "application/pdf");
+  return pageNos.map((n) =>
+    // Copy out: the view points into WASM memory.
+    doc.loadPage(n - 1).toPixmap(mupdf.Matrix.scale(150 / 72, 150 / 72), mupdf.ColorSpace.DeviceRGB, false).asPNG().slice(),
+  );
+}
+
 function readPage(page: mupdf.Page, pageNo: number, hidden: HiddenSpan[]): PdfPage {
   const [, , width, height] = page.getBounds();
   // People trust what they can see, so "visible" means: the rendered page shows ink under the word.
