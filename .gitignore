@@ -1,0 +1,19 @@
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets: only .env.example is committed
+.env*
+!.env.example
+*.pem
+*.key
+
+# brief and design source files stay local; docs/design.md is the committed copy
+/*.pdf
+/*.docx
+
+.DS_Store
+*.log

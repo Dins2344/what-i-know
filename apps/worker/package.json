@@ -1,0 +1,19 @@
+{
+  "name": "@app/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@app/ai": "workspace:*",
+    "@app/core": "workspace:*",
+    "@app/db": "workspace:*",
+    "mammoth": "^1.13.1",
+    "mupdf": "^1.28.6",
+    "pg-boss": "^12.41.0",
+    "pino": "^10.4.0"
+  }
+}
