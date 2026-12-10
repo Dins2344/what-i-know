@@ -7,6 +7,9 @@ export { migrate } from "./migrate";
 // app_user: no BYPASSRLS and not the table owner, so every row it touches passes the owner_only policy.
 export const db = drizzle({ connection: process.env.APP_DATABASE_URL!, casing: "snake_case" });
 
+// auth_user: Better Auth's tables only. Used by the auth adapter and account deletion.
+export const authDb = drizzle({ connection: process.env.AUTH_DATABASE_URL!, casing: "snake_case" });
+
 export type Db = typeof db;
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 

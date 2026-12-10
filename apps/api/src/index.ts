@@ -1,11 +1,7 @@
-import express from "express";
+import { migrate } from "@app/db";
+import { createApp } from "./app";
 
-const app = express();
-
-// Better Auth's handler must be mounted before express.json().
-app.get("/api/health", (_req, res) => {
-  res.json({ ok: true });
-});
+await migrate();
 
 const port = Number(process.env.API_PORT ?? 4000);
-app.listen(port, () => console.log(`api listening on :${port}`));
+createApp().listen(port, () => console.log(`api listening on :${port}`));

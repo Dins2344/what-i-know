@@ -12,6 +12,7 @@
     "@app/core": "workspace:*",
     "@app/db": "workspace:*",
     "better-auth": "^1.7.30",
+    "drizzle-orm": "^0.45.4",
     "express": "^5.3.0",
     "multer": "^2.5.0",
     "pg-boss": "^12.41.0",
@@ -22,7 +23,9 @@
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/multer": "^2.3.0",
+    "@types/pg": "^8.23.1",
     "@types/supertest": "^7",
+    "pg": "^8.23.1",
     "supertest": "^7.3.2"
   }
 }
