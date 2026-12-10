@@ -13,7 +13,6 @@
     "@app/db": "workspace:*",
     "mammoth": "^1.13.1",
     "mupdf": "^1.28.6",
-    "pg-boss": "^12.41.0",
     "pino": "^10.4.0"
   }
 }

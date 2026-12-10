@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 
 export * from "./schema";
 export { migrate } from "./migrate";
+export * from "./queue";
 
 // app_user: no BYPASSRLS and not the table owner, so every row it touches passes the owner_only policy.
 export const db = drizzle({ connection: process.env.APP_DATABASE_URL!, casing: "snake_case" });

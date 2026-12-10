@@ -1,0 +1,157 @@
+import { createHash } from "node:crypto";
+import { authDb, boss, db, startQueue } from "@app/db";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { deleteTestUsers, origin, owner, signUp } from "./helpers";
+
+const app = createApp();
+// Unique per run so the duplicate check never sees a file from an earlier run.
+const pdf = (label: string) => Buffer.from(`%PDF-1.7\n% ${label} ${Date.now()} ${Math.random()}\n%%EOF\n`);
+const docx = () => Buffer.concat([Buffer.from("PK\x03\x04"), Buffer.from(`word/document.xml ${Math.random()}`)]);
+
+let alice: Awaited<ReturnType<typeof signUp>>;
+let bob: Awaited<ReturnType<typeof signUp>>;
+
+const upload = (who: { cookie: string[] }, bytes: Buffer, filename: string, versionOf?: string) => {
+  const req = request(app).post("/api/documents").set("Cookie", who.cookie).set("Origin", origin);
+  if (versionOf !== undefined) req.field("versionOf", versionOf);
+  return req.attach("file", bytes, filename);
+};
+
+beforeAll(async () => {
+  await startQueue();
+  alice = await signUp(app);
+  bob = await signUp(app);
+});
+
+afterAll(async () => {
+  await deleteTestUsers();
+  await boss.stop({ graceful: false });
+  await Promise.all([owner.end(), db.$client.end(), authDb.$client.end()]);
+});
+
+describe("POST /api/documents", () => {
+  it("stores the file, creates queued version 1 and enqueues an ingest job holding only IDs", async () => {
+    const bytes = pdf("lease");
+    const res = await upload(alice, bytes, "Lease 2026.pdf").expect(201);
+
+    expect(res.body).toMatchObject({
+      document: { title: "Lease 2026.pdf" },
+      version: { versionNo: 1, status: "queued" },
+    });
+    const versionId = res.body.version.id;
+
+    const { rows: stored } = await owner.query(
+      `select v.mime_type, v.sha256, v.size_bytes, v.is_current, f.bytes
+       from document_versions v join document_files f on f.version_id = v.id where v.id = $1`,
+      [versionId],
+    );
+    expect(stored[0]).toMatchObject({
+      mime_type: "application/pdf",
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      size_bytes: bytes.length,
+      is_current: false,
+    });
+    expect(Buffer.compare(stored[0].bytes, bytes)).toBe(0);
+
+    const { rows: jobs } = await owner.query(`select data from pgboss.job where name = 'ingest' and data->>'versionId' = $1`, [
+      versionId,
+    ]);
+    expect(jobs.map((j) => j.data)).toEqual([{ versionId, userId: alice.userId }]);
+  });
+
+  it("keeps UTF-8 filenames intact", async () => {
+    const res = await upload(alice, pdf("utf8"), "Mietvertrag Müller – 2026.pdf").expect(201);
+    expect(res.body.document.title).toBe("Mietvertrag Müller – 2026.pdf");
+  });
+
+  it.each([
+    ["a .pdf that is not a PDF", Buffer.from("just some text"), "fake.pdf"],
+    ["a .docx that is not a Word file", Buffer.from("%PDF-1.7 not a zip"), "fake.docx"],
+    ["a .txt with binary content", Buffer.from([0x68, 0x00, 0x69, 0xff, 0xfe]), "notes.txt"],
+    ["an unsupported type", Buffer.from("MZ\x90\x00"), "setup.exe"],
+  ])("rejects %s with 415", async (_name, bytes, filename) => {
+    await upload(alice, bytes, filename).expect(415);
+  });
+
+  it("accepts DOCX, TXT and Markdown", async () => {
+    await upload(alice, docx(), "policy.docx").expect(201);
+    await upload(alice, Buffer.from(`Plain notes ${Math.random()}`), "notes.txt").expect(201);
+    await upload(alice, Buffer.from(`# Manual ${Math.random()}`), "manual.md").expect(201);
+  });
+
+  it("rejects files over 50 MB with 413", async () => {
+    const big = Buffer.alloc(50 * 1024 * 1024 + 1, 0x20);
+    big.write("%PDF-1.7\n");
+    await upload(alice, big, "huge.pdf").expect(413);
+  });
+
+  it("rejects a request without a file with 400", async () => {
+    await request(app).post("/api/documents").set("Cookie", alice.cookie).set("Origin", origin).expect(400);
+  });
+
+  it("rejects an exact duplicate of the user's own file with 409", async () => {
+    const bytes = pdf("dup");
+    const first = await upload(alice, bytes, "a.pdf").expect(201);
+    const again = await upload(alice, bytes, "a copy.pdf").expect(409);
+    expect(again.body.documentId).toBe(first.body.document.id);
+  });
+
+  it("does not reveal that another user uploaded the same file", async () => {
+    const bytes = pdf("shared");
+    await upload(alice, bytes, "shared.pdf").expect(201);
+    await upload(bob, bytes, "shared.pdf").expect(201);
+  });
+
+  it("adds version 2 to an existing document", async () => {
+    const first = await upload(alice, pdf("v1"), "contract.pdf").expect(201);
+    const second = await upload(alice, pdf("v2"), "contract-v2.pdf", first.body.document.id).expect(201);
+    expect(second.body).toMatchObject({
+      document: { id: first.body.document.id, title: "contract.pdf" },
+      version: { versionNo: 2, status: "queued" },
+    });
+  });
+
+  it("returns 404 for a new version of another user's document", async () => {
+    const theirs = await upload(alice, pdf("private"), "private.pdf").expect(201);
+    await upload(bob, pdf("attack"), "x.pdf", theirs.body.document.id).expect(404);
+  });
+
+  it("returns 400 when versionOf is not a document ID", async () => {
+    await upload(alice, pdf("bad-id"), "x.pdf", "not-a-uuid").expect(400);
+  });
+
+  it("rejects an upload cut off mid-stream with 400", async () => {
+    await request(app)
+      .post("/api/documents")
+      .set("Cookie", alice.cookie)
+      .set("Origin", origin)
+      .set("Content-Type", "multipart/form-data; boundary=XYZ")
+      .send('--XYZ\r\nContent-Disposition: form-data; name="file"; filename="a.pdf"\r\n\r\n%PDF-1.7 partial')
+      .expect(400);
+  });
+
+  it("requires a session", async () => {
+    await request(app).post("/api/documents").attach("file", pdf("anon"), "x.pdf").expect(401);
+  });
+});
+
+describe("GET /api/documents", () => {
+  it("lists only the caller's documents, each with its latest version", async () => {
+    const carol = await signUp(app);
+    const dave = await signUp(app);
+    const first = await upload(carol, pdf("c1"), "handbook.pdf").expect(201);
+    await upload(carol, pdf("c2"), "handbook-v2.pdf", first.body.document.id).expect(201);
+    await upload(dave, pdf("d1"), "dave.pdf").expect(201);
+
+    const res = await request(app).get("/api/documents").set("Cookie", carol.cookie).expect(200);
+
+    expect(res.body.documents).toHaveLength(1);
+    expect(res.body.documents[0]).toMatchObject({
+      id: first.body.document.id,
+      title: "handbook.pdf",
+      version: { versionNo: 2, status: "queued", filename: "handbook-v2.pdf" },
+    });
+  });
+});

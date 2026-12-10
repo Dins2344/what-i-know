@@ -8,6 +8,11 @@ const nextConfig: NextConfig = {
     const api = process.env.API_URL ?? "http://localhost:4000";
     return [{ source: "/api/:path*", destination: `${api}/api/:path*` }];
   },
+  experimental: {
+    // Proxied bodies are cut at 10 MB by default. Uploads go up to 50 MB (Express enforces the
+    // exact limit and returns 413); the extra 1 MB covers multipart overhead.
+    proxyClientMaxBodySize: "51mb",
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

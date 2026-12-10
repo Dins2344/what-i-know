@@ -5,18 +5,22 @@ import express from "express";
 import pino, { type Logger } from "pino";
 import { pinoHttp } from "pino-http";
 import { auth, requireUser, userId } from "./auth";
+import { documentsRouter } from "./documents";
+import { errorHandler } from "./errors";
 
 export function createApp(logger: Logger = pino()) {
   const app = express();
 
-  // Allow-list, not redaction: a log line holds method, path and status only. Never headers
-  // (cookies), bodies (questions, passwords) or answers.
+  // Allow-list, not redaction: a log line holds method, path, status and error type only. Never
+  // headers (cookies), bodies (questions, passwords), answers or error messages.
   app.use(
     pinoHttp({
       logger,
       serializers: {
         req: (req) => ({ method: req.method, url: req.url }),
         res: (res) => ({ statusCode: res.statusCode }),
+        // Type and code only: messages from the database layer carry query parameters.
+        err: (err) => ({ type: err.type, code: err.code }),
       },
     }),
   );
@@ -35,5 +39,8 @@ export function createApp(logger: Logger = pino()) {
     res.status(204).end();
   });
 
+  app.use("/api/documents", requireUser, documentsRouter);
+
+  app.use(errorHandler);
   return app;
 }

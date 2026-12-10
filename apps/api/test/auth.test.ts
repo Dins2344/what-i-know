@@ -1,27 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
 import { authDb, db, documents, withUser } from "@app/db";
-import pg from "pg";
 import pino from "pino";
 import request from "supertest";
 import { afterAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { deleteTestUsers, origin, owner, signUp } from "./helpers";
 
-const owner = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-const origin = process.env.BETTER_AUTH_URL!;
 const app = createApp();
 
-async function signUp(email = `test-${randomUUID()}@example.test`) {
-  const res = await request(app)
-    .post("/api/auth/sign-up/email")
-    .set("Origin", origin)
-    .send({ email, password: "correct horse battery", name: "Test" });
-  expect(res.status, JSON.stringify(res.body)).toBe(200);
-  return { cookie: res.headers["set-cookie"] as unknown as string[], userId: res.body.user.id as string };
-}
-
 afterAll(async () => {
-  await owner.query(`delete from "user" where email like 'test-%@example.test'`);
+  await deleteTestUsers();
   await Promise.all([owner.end(), db.$client.end(), authDb.$client.end()]);
 });
 
@@ -37,7 +26,7 @@ describe("sessions", () => {
 
 describe("DELETE /api/account", () => {
   it("removes the user, their sessions and all their data", async () => {
-    const { cookie, userId } = await signUp();
+    const { cookie, userId } = await signUp(app);
     await withUser(userId, (tx) => tx.insert(documents).values({ userId, title: "Lease.pdf" }));
 
     await request(app).delete("/api/account").set("Cookie", cookie).set("Origin", origin).expect(204);
@@ -74,5 +63,31 @@ describe("request logging", () => {
     expect(out).toContain("/api/auth/sign-in/email");
     expect(out).not.toContain("cookie-secret-value");
     expect(out).not.toContain(secretBody);
+  });
+  it("logs a server error with its type only: no message, stack or body", async () => {
+    let out = "";
+    const sink = new Writable({
+      write(chunk, _enc, done) {
+        out += chunk.toString();
+        done();
+      },
+    });
+    const logged = createApp(pino(sink));
+    const { cookie } = await signUp(logged);
+    const secret = `clause ${randomUUID()}`;
+
+    // The job queue is never started in this file, so the upload fails after the database write:
+    // a real 500 from infrastructure, not a validation error.
+    await request(logged)
+      .post("/api/documents")
+      .set("Cookie", cookie)
+      .set("Origin", origin)
+      .attach("file", Buffer.from(`%PDF-1.7 ${secret}`), `${secret}.pdf`)
+      .expect(500);
+
+    expect(out).toContain('"statusCode":500');
+    expect(out).not.toContain(secret);
+    expect(out).not.toContain('"stack"');
+    expect(out).not.toContain('"message"');
   });
 });

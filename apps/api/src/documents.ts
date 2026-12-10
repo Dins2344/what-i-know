@@ -1,0 +1,133 @@
+import { isUtf8 } from "node:buffer";
+import { createHash } from "node:crypto";
+import {
+  boss,
+  documentFiles,
+  documents,
+  documentVersions,
+  INGEST,
+  type IngestJob,
+  withUser,
+} from "@app/db";
+import { desc, eq, max } from "drizzle-orm";
+import { type RequestHandler, Router } from "express";
+import multer from "multer";
+import { z } from "zod";
+import { userId } from "./auth";
+import { HttpError } from "./errors";
+
+const MIME = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  txt: "text/plain",
+  md: "text/markdown",
+} as const;
+
+// The extension picks the type and the bytes must match it. The client's Content-Type is ignored.
+export function detectMime(filename: string, bytes: Buffer): string | null {
+  const ext = filename.toLowerCase().split(".").pop();
+  if (ext === "pdf") return bytes.subarray(0, 1024).includes("%PDF-") ? MIME.pdf : null; // header may follow junk
+  if (ext === "docx") return bytes.subarray(0, 4).toString("latin1") === "PK\x03\x04" && bytes.includes("word/document.xml") ? MIME.docx : null;
+  if (ext === "txt" || ext === "md") return isUtf8(bytes) && !bytes.includes(0) ? MIME[ext] : null;
+  return null;
+}
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024, files: 1 },
+  defParamCharset: "utf8", // keep non-ASCII filenames intact
+});
+
+// Multer's own limit errors pass through (413 and friends). Anything else while reading the
+// multipart stream means the client sent a broken or truncated upload.
+const receiveFile: RequestHandler = (req, res, next) =>
+  upload.single("file")(req, res, (err?: unknown) =>
+    next(err && !(err instanceof multer.MulterError) ? new HttpError(400, "The upload was interrupted. Please try again.") : err),
+  );
+
+const uploadBody = z.object({ versionOf: z.uuid().optional() });
+
+export const documentsRouter = Router();
+
+documentsRouter.post("/", receiveFile, async (req, res) => {
+  const body = uploadBody.safeParse(req.body ?? {});
+  if (!body.success) throw new HttpError(400, "versionOf must be a document ID");
+  const file = req.file;
+  if (!file) throw new HttpError(400, "Attach a file to upload");
+  const mimeType = detectMime(file.originalname, file.buffer);
+  if (!mimeType) throw new HttpError(415, "Upload a PDF, Word (.docx), text or Markdown file");
+
+  const uid = userId(res);
+  const sha256 = createHash("sha256").update(file.buffer).digest("hex");
+
+  const created = await withUser(uid, async (tx) => {
+    // Scoped to this user by RLS, so a 409 never reveals another user's files.
+    const [dup] = await tx
+      .select({ documentId: documentVersions.documentId })
+      .from(documentVersions)
+      .where(eq(documentVersions.sha256, sha256))
+      .limit(1);
+    if (dup) throw new HttpError(409, "You already uploaded this file", { documentId: dup.documentId });
+
+    const versionOf = body.data.versionOf;
+    const [doc] = versionOf
+      ? await tx.select().from(documents).where(eq(documents.id, versionOf)).for("update") // serialize version_no
+      : await tx.insert(documents).values({ userId: uid, title: file.originalname }).returning();
+    if (!doc) throw new HttpError(404, "Document not found");
+
+    const [last] = await tx
+      .select({ n: max(documentVersions.versionNo) })
+      .from(documentVersions)
+      .where(eq(documentVersions.documentId, doc.id));
+    const [version] = await tx
+      .insert(documentVersions)
+      .values({
+        documentId: doc.id,
+        userId: uid,
+        versionNo: (last?.n ?? 0) + 1,
+        filename: file.originalname,
+        mimeType,
+        sizeBytes: file.size,
+        sha256,
+        status: "queued",
+      })
+      .returning();
+    await tx.insert(documentFiles).values({ versionId: version!.id, userId: uid, bytes: file.buffer });
+    return { doc, version: version! };
+  });
+
+  // ponytail: sent after commit, so a crash between the two leaves a version stuck in 'queued'.
+  // Add a startup sweep that re-enqueues queued versions if that shows up.
+  const job: IngestJob = { versionId: created.version.id, userId: uid };
+  await boss.send(INGEST, job);
+
+  res.status(201).json({
+    document: { id: created.doc.id, title: created.doc.title },
+    version: { id: created.version.id, versionNo: created.version.versionNo, status: created.version.status },
+  });
+});
+
+documentsRouter.get("/", async (_req, res) => {
+  const rows = await withUser(userId(res), (tx) =>
+    tx
+      .selectDistinctOn([documents.id], {
+        id: documents.id,
+        title: documents.title,
+        createdAt: documents.createdAt,
+        version: {
+          id: documentVersions.id,
+          versionNo: documentVersions.versionNo,
+          filename: documentVersions.filename,
+          status: documentVersions.status,
+          progress: documentVersions.progress,
+          isCurrent: documentVersions.isCurrent,
+          error: documentVersions.error,
+        },
+      })
+      .from(documents)
+      .innerJoin(documentVersions, eq(documentVersions.documentId, documents.id))
+      .orderBy(documents.id, desc(documentVersions.versionNo)),
+  );
+  rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  res.json({ documents: rows });
+});
