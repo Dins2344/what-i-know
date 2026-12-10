@@ -49,3 +49,30 @@ function pack<T>(items: T[], limit: number, size: (item: T) => number): T[][] {
   if (cur.length) out.push(cur);
   return out;
 }
+
+export async function embedQuery(question: string, client: Embedder = defaultClient()): Promise<number[]> {
+  const res = await client.contextualizedEmbed({ inputs: [[question]], model: MODELS.embed, inputType: "query" });
+  const vector = res.results[0]?.embeddings[0];
+  if (!vector) throw new Error("expected 1 query embedding, got 0");
+  return vector;
+}
+
+export type Reranker = {
+  rerank(req: { query: string; documents: string[]; model: string; topK?: number }): Promise<{
+    data?: { index?: number; relevanceScore?: number }[];
+  }>;
+};
+
+// Indexes into documents with relevance scores, best first.
+export async function rerank(
+  query: string,
+  documents: string[],
+  topK: number,
+  client: Reranker = defaultClient(),
+): Promise<{ index: number; score: number }[]> {
+  const res = await client.rerank({ query, documents, model: MODELS.rerank, topK });
+  return (res.data ?? [])
+    .map((d) => ({ index: d.index ?? -1, score: d.relevanceScore ?? 0 }))
+    .filter((d) => d.index >= 0)
+    .sort((a, b) => b.score - a.score);
+}

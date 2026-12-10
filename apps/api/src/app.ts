@@ -5,10 +5,13 @@ import express from "express";
 import pino, { type Logger } from "pino";
 import { pinoHttp } from "pino-http";
 import { auth, requireUser, userId } from "./auth";
+import { type Ai, conversationsRouter, liveAi } from "./conversations";
 import { documentsRouter } from "./documents";
 import { errorHandler } from "./errors";
 
-export function createApp(logger: Logger = pino()) {
+export type { Ai };
+
+export function createApp(logger: Logger = pino(), ai: Ai = liveAi) {
   const app = express();
 
   // Allow-list, not redaction: a log line holds method, path, status and error type only. Never
@@ -19,8 +22,8 @@ export function createApp(logger: Logger = pino()) {
       serializers: {
         req: (req) => ({ method: req.method, url: req.url }),
         res: (res) => ({ statusCode: res.statusCode }),
-        // Type and code only: messages from the database layer carry query parameters.
-        err: (err) => ({ type: err.type, code: err.code }),
+        // Type, code and HTTP status only: messages from the database layer carry query parameters.
+        err: (err) => ({ type: err.type, code: err.code, status: err.status ?? err.statusCode }),
       },
     }),
   );
@@ -40,6 +43,7 @@ export function createApp(logger: Logger = pino()) {
   });
 
   app.use("/api/documents", requireUser, documentsRouter);
+  app.use("/api/conversations", requireUser, conversationsRouter(ai));
 
   app.use(errorHandler);
   return app;

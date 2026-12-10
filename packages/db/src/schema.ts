@@ -228,6 +228,9 @@ export const messages = pgTable(
     status: text({ enum: ["answered", "not_found", "source_deleted"] })
       .notNull()
       .default("answered"),
+    // Assistant messages: the verified sentences and conflicts as streamed, and how many were dropped.
+    parts: jsonb(),
+    dropped: integer().notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [
@@ -252,6 +255,7 @@ export const citations = pgTable(
     versionId: uuid().references(() => documentVersions.id, { onDelete: "set null" }),
     page: integer(),
     quote: text(),
+    sentence: integer(), // index into the message's parts
   },
   (t) => [
     foreignKey({ name: "citations_message_fk", columns: [t.messageId, t.userId], foreignColumns: [messages.id, messages.userId] }).onDelete(
