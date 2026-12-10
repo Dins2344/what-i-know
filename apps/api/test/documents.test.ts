@@ -26,6 +26,10 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // Don't leave ingest jobs for deleted test users in the dev queue.
+  await owner.query(
+    `delete from pgboss.job where name = 'ingest' and data->>'userId' in (select id from "user" where email like 'test-%@example.test')`,
+  );
   await deleteTestUsers();
   await boss.stop({ graceful: false });
   await Promise.all([owner.end(), db.$client.end(), authDb.$client.end()]);

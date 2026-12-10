@@ -22,7 +22,7 @@ export function makePdf(pages: string[], opts: { image?: mupdf.Image; encrypt?: 
 
 // A line of normal 12 pt text at (x, y).
 export const text = (x: number, y: number, s: string, font = "F1", size = 12) =>
-  `q BT /${font} ${size} Tf ${x} ${y} Td (${s}) Tj ET Q`;
+  `q BT /${font} ${size} Tf ${x} ${y} Td (${s}) Tj ET Q\n`;
 
 // A picture of a page: the bytes of a rendered PDF page, as a scanner would produce.
 export function scanOf(pageContent: string): mupdf.Image {
