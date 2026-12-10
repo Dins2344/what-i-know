@@ -2,6 +2,8 @@
 
 Upload your documents and ask questions about them. Every sentence in an answer comes with a verbatim quote from your files, and a sentence whose quote can't be found in its source is never shown. When the answer isn't in your documents, the app says so.
 
+**Live: https://whatiknow.dctech.space** (create an account to try it).
+
 Built for the ViralLens take-home in 48 hours. TypeScript throughout: Next.js 16 and Tailwind CSS v4, Express 5, PostgreSQL 17 with pgvector, Claude and Voyage.
 
 | What users asked for | What the app does |
@@ -41,7 +43,7 @@ pnpm eval                 # 30 questions against the live models, about 2 minute
 
 ### Deploy
 
-The production setup runs the same containers behind Caddy, which gets a Let's Encrypt certificate and redirects HTTP to HTTPS. Only ports 80 and 443 are published: Postgres and the app containers can't be reached from outside, because Docker's published ports bypass the host firewall. Tested locally over `https://localhost`: sign-up with a `__Secure-` cookie, upload, streamed answers and quote highlighting.
+The production setup runs the same containers behind Caddy, which gets a Let's Encrypt certificate and redirects HTTP to HTTPS. Only ports 80 and 443 are published: Postgres and the app containers can't be reached from outside, because Docker's published ports bypass the host firewall. The live site runs this way on an Oracle Cloud free-tier Arm server (2 OCPUs, 12 GB).
 
 On a fresh Ubuntu 24.04 server, for example Oracle Cloud's free Arm VM:
 
@@ -133,7 +135,6 @@ Designed but not built in the 48 hours:
 - **Automatic version matching.** Suggesting "this looks like a new version of Lease.pdf" from document similarity. The upload dialog only matches on filenames.
 - **Per-user caps.** There are no limits yet on uploads and questions per user; only the 50 MB and 500-page limits per file exist.
 - **A "Try a sample document" button.**
-- **A deployed URL.** Use `docker compose up --build`.
 
 Known gaps:
 
