@@ -12,7 +12,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "db:generate": "pnpm --filter @app/db generate",
-    "db:migrate": "pnpm --filter @app/db migrate"
+    "db:migrate": "pnpm --filter @app/db migrate",
+    "eval": "pnpm --filter @app/eval eval"
   },
   "devDependencies": {
     "@types/node": "^24",

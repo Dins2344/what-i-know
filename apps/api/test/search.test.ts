@@ -20,7 +20,10 @@ beforeAll(async () => {
     { content: "Either party may terminate with 30 days notice.", vector: axis(0), current: false },
     { content: "Either party may terminate with 90 days notice.", vector: axis(0) },
   ]);
-  const [policy] = await seed(alice, "Policy.pdf", [{ content: "Staff get 25 days of annual leave.", vector: axis(1) }]);
+  // Tilted towards axis 0 so the policy is strictly nearer than the invoice: with equal distances the
+  // index may return the two in either order, and this test failed intermittently.
+  const tilted = axis(1).map((x, i) => (i === 0 ? 0.5 : x));
+  const [policy] = await seed(alice, "Policy.pdf", [{ content: "Staff get 25 days of annual leave.", vector: tilted }]);
   const [invoice] = await seed(alice, "Invoice.pdf", [{ content: "Invoice INV-20931 totals 1,200.", vector: axis(2) }]);
   const [canary] = await seed(bob, "Bob.pdf", [{ content: "Bob's canary: terminate with 7 days notice.", vector: axis(0) }]);
   ids = { oldLease: oldLease!, newLease: newLease!, policy: policy!, invoice: invoice!, canary: canary! };

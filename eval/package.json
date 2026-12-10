@@ -1,0 +1,16 @@
+{
+  "name": "@app/eval",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eval": "tsx --env-file-if-exists=../.env run.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@app/ai": "workspace:*",
+    "@app/api": "workspace:*",
+    "@app/db": "workspace:*",
+    "@app/worker": "workspace:*",
+    "pino": "^10.4.0"
+  }
+}
