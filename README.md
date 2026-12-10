@@ -39,6 +39,26 @@ pnpm test                 # 125 tests, against the real database
 pnpm eval                 # 30 questions against the live models, about 2 minutes
 ```
 
+### Deploy
+
+The production setup runs the same containers behind Caddy, which gets a Let's Encrypt certificate and redirects HTTP to HTTPS. Only ports 80 and 443 are published: Postgres and the app containers can't be reached from outside, because Docker's published ports bypass the host firewall. Tested locally over `https://localhost`: sign-up with a `__Secure-` cookie, upload, streamed answers and quote highlighting.
+
+On a fresh Ubuntu 24.04 server, for example Oracle Cloud's free Arm VM:
+
+1. Point a DNS A record for the domain at the server, and allow ports 80 and 443 in the cloud firewall.
+2. Run the one-time setup from your machine. It installs Docker, opens 80 and 443 in the server's own firewall, and writes `~/what-i-know/.env` with generated passwords:
+
+   ```sh
+   ssh ubuntu@SERVER 'bash -s -- whatiknow.dctech.space' < deploy/setup.sh
+   ```
+
+3. On the server, add `ANTHROPIC_API_KEY` and `VOYAGE_API_KEY` to `~/what-i-know/.env`.
+4. Deploy the committed code. Run this again for every update:
+
+   ```sh
+   deploy/deploy.sh ubuntu@SERVER
+   ```
+
 ## How it works
 
 ![Architecture](docs/architecture.png)

@@ -1,0 +1,34 @@
+# Production overrides, used with the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+# Only Caddy is reachable from outside. Postgres and the app containers have no published ports:
+# Docker's published ports bypass the host firewall, so the base file's 5432 would be public.
+services:
+  db:
+    ports: !reset []
+    restart: unless-stopped
+
+  api:
+    restart: unless-stopped
+
+  worker:
+    restart: unless-stopped
+
+  web:
+    ports: !reset []
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    depends_on: [web]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates: keep, or Let's Encrypt rate limits apply on reissue
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
