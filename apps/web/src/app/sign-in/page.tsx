@@ -1,14 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { primary } from "@/components/ui";
-import { ApiError, crossAuth, postJson } from "@/lib/api";
+import { ApiError, api, crossAuth, postJson } from "@/lib/api";
 
 export default function SignIn() {
   const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const signingUp = mode === "sign-up";
+
+  // Already signed in: go straight to the app. The landing page's "Get started" links here with
+  // #create, which opens the sign-up form.
+  useEffect(() => {
+    api<{ user: unknown } | null>("/auth/get-session")
+      .then((s) => {
+        if (s) crossAuth("/app");
+        else if (location.hash === "#create") setMode("sign-up");
+      })
+      .catch(() => undefined);
+  }, []);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -21,7 +32,7 @@ export default function SignIn() {
         password: form.get("password"),
         ...(signingUp ? { name: form.get("name") } : {}),
       });
-      crossAuth("/");
+      crossAuth("/app");
     } catch (err) {
       setError(
         err instanceof ApiError && err.status < 500

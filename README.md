@@ -26,7 +26,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open http://localhost:3000 and create an account. The database migrates when the API starts.
+Open http://localhost:3000 for the landing page, then **Get started** to create an account; the app itself lives at `/app`. The database migrates when the API starts.
 
 ### Develop
 

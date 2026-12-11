@@ -88,7 +88,7 @@ export class ApiError extends Error {
 // Crossing the sign-in boundary is a full page load, never a router push: with cacheComponents,
 // Next keeps visited pages alive but hidden, so a client-side switch would bring back the last
 // account's open conversation or a sign-in form stuck on "Signing in…".
-export const crossAuth = (to: "/" | "/sign-in") => window.location.replace(to);
+export const crossAuth = (to: "/app" | "/sign-in") => window.location.replace(to);
 const toSignIn = () => crossAuth("/sign-in");
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {

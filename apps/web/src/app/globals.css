@@ -321,8 +321,406 @@ dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  /* Pseudo-elements too: the orb's inner lights are ::before and ::after. */
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ───────────────────────── Landing page ───────────────────────── */
+/* Everything here is decorative motion over content that is complete without it: each effect is
+   opted in under prefers-reduced-motion: no-preference, and scroll effects also need support for
+   scroll-driven animations. Loops sit inside .loop, which the page's pause button can stop. */
+
+html[data-motion="paused"] .loop,
+html[data-motion="paused"] .loop *,
+html[data-motion="paused"] .loop *::before,
+html[data-motion="paused"] .loop *::after {
+  animation-play-state: paused !important;
+}
+
+.words > span {
+  display: inline-block;
+}
+
+/* Hero light: a soft teal beam falling from the top right. */
+.beam {
+  position: absolute;
+  top: -40%;
+  right: -12%;
+  width: 70%;
+  height: 160%;
+  rotate: 32deg;
+  background: linear-gradient(90deg, transparent 38%, rgb(120 230 225 / 0.32) 49%, rgb(70 130 230 / 0.12) 55%, transparent 64%);
+  filter: blur(22px);
+  pointer-events: none;
+}
+
+/* Circuit lines in the hero: grey traces, with light travelling along them into the orb. */
+.trace {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.1);
+  stroke-width: 1.5;
+}
+.pulse {
+  fill: none;
+  stroke: var(--color-glow);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 70 1000;
+  stroke-dashoffset: 70;
+  filter: drop-shadow(0 0 6px rgb(95 212 208 / 0.9));
+}
+
+/* A quote being highlighted, the way the app marks verified words. */
+.sweep {
+  background: linear-gradient(var(--color-mark), var(--color-mark)) no-repeat 0 0 / 100% 100%;
+  color: var(--color-mark-ink);
+  border-radius: 2px;
+  padding: 0 2px;
+}
+
+/* Rotating dotted sphere for the privacy section. */
+.globe {
+  position: absolute;
+  left: 50%;
+  /* About 45% of the sphere shows above the section's bottom edge. */
+  --size: min(1100px, 160vw);
+  bottom: calc(var(--size) * -0.55);
+  width: var(--size);
+  /* Fades out before the section edge instead of being cut off by it. */
+  mask-image: linear-gradient(black 26%, transparent 45%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  translate: -50% 0;
+  background:
+    radial-gradient(circle at 50% 32%, transparent 38%, rgb(5 7 10 / 0.9) 74%),
+    radial-gradient(circle, rgb(170 240 235 / 0.55) 1.3px, transparent 2px) 0 0 / 15px 15px,
+    radial-gradient(circle at 50% 18%, #0f3340, #05090d 72%);
+  box-shadow:
+    0 0 0 1px rgb(95 212 208 / 0.35),
+    0 -30px 120px -20px rgb(95 212 208 / 0.6),
+    inset 0 40px 90px -30px rgb(160 255 240 / 0.5);
+}
+
+/* The closing band: a horizon of light rising behind the call to action. */
+.horizon {
+  background:
+    radial-gradient(110% 85% at 50% 125%, #f4fffd 0%, #8ae8df 14%, #2a9cc9 32%, rgb(15 60 100 / 0.6) 50%, transparent 68%),
+    linear-gradient(180deg, #0c1217, #080b0f);
+}
+
+/* Specs and FAQ */
+.faq details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+.faq details:not([open])::details-content {
+  block-size: 0;
+}
+.faq summary {
+  list-style: none;
+}
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faq summary .chev {
+  rotate: -90deg;
+}
+.faq details[open] summary .chev {
+  rotate: 0deg;
+}
+
+/* How it works: a pulse runs along the line and each step lights as it passes. */
+.pipe-pulse {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 90px;
+  height: 7px;
+  translate: -50% 0;
+  border-radius: 9px;
+  background: radial-gradient(closest-side, rgb(190 255 250), rgb(95 212 208 / 0.6) 45%, transparent);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .words-load > span {
+    animation: word-in 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: calc(var(--i) * 85ms + 150ms);
+  }
+  .fade-load {
+    animation: word-in 1000ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: var(--delay, 700ms);
+  }
+  .beam {
+    animation: beam 9s ease-in-out infinite alternate;
+  }
+  .pulse {
+    animation: pulse 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+    animation-delay: var(--d, 0s);
+  }
+  .hero-sweep {
+    animation: sweep 3.6s ease-in-out infinite;
+    animation-delay: 1.9s;
+  }
+  .globe {
+    animation: globe-spin 60s linear infinite;
+  }
+  .horizon-glow {
+    animation: breathe 7s ease-in-out infinite alternate;
+  }
+  .pipe-pulse {
+    animation: pipe 7s linear infinite;
+  }
+  .pipe-dot {
+    animation: pipe-dot 7s ease-out infinite;
+    animation-delay: calc(var(--i) * 1.2s);
+  }
+  .tick {
+    animation: tick 6s ease-out infinite both;
+    animation-delay: calc(var(--i) * 0.45s);
+  }
+  .ghost-line {
+    animation: ghost 5s ease-in-out infinite;
+  }
+  .scan {
+    animation: scan 3.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+  .stack-top {
+    animation: stack 5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+  .stack-under {
+    animation: stack-under 5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+  .bento-sweep {
+    animation: sweep 4.5s ease-in-out infinite;
+    animation-delay: calc(var(--i, 0) * 0.6s);
+  }
+  .faq details::details-content {
+    transition:
+      block-size 0.35s cubic-bezier(0.16, 1, 0.3, 1),
+      content-visibility 0.35s allow-discrete;
+  }
+  .faq summary .chev {
+    transition: rotate 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    .words-scroll {
+      view-timeline: --words;
+    }
+    .words-scroll > span {
+      animation: word-in linear both;
+      animation-timeline: --words;
+      animation-range: cover calc(4% + var(--i) * 2.2%) cover calc(20% + var(--i) * 2.2%);
+    }
+    .reveal {
+      animation: reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 75%;
+    }
+    .grow-in {
+      animation: grow-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 40%;
+    }
+    .privacy {
+      view-timeline: --privacy;
+    }
+    .globe {
+      animation:
+        globe-spin 60s linear infinite,
+        globe-rise linear both;
+      animation-timeline: auto, --privacy;
+      animation-range: normal, entry 0% cover 50%;
+    }
+  }
+}
+
+@keyframes word-in {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    translate: 0 0.35em;
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    translate: 0 48px;
+    scale: 0.97;
+  }
+}
+@keyframes grow-in {
+  from {
+    opacity: 0.25;
+    scale: 0.86;
+  }
+}
+@keyframes beam {
+  from {
+    translate: 8% -5%;
+    opacity: 0.55;
+  }
+  to {
+    translate: -5% 4%;
+    opacity: 1;
+  }
+}
+@keyframes pulse {
+  from {
+    stroke-dashoffset: 70;
+  }
+  to {
+    stroke-dashoffset: -1000;
+  }
+}
+/* The highlight grows across the words, holds, then clears for the next pass. */
+@keyframes sweep {
+  0%,
+  30% {
+    background-size: 0% 100%;
+    color: var(--color-ink);
+  }
+  50%,
+  88% {
+    background-size: 100% 100%;
+    color: var(--color-mark-ink);
+  }
+  100% {
+    background-size: 0% 100%;
+    color: var(--color-ink);
+  }
+}
+@keyframes globe-spin {
+  to {
+    background-position:
+      0 0,
+      300px 0,
+      0 0;
+  }
+}
+@keyframes globe-rise {
+  from {
+    translate: -50% 28%;
+    scale: 0.78;
+    opacity: 0.35;
+  }
+}
+@keyframes breathe {
+  from {
+    scale: 1;
+    opacity: 0.85;
+  }
+  to {
+    scale: 1.08;
+    opacity: 1;
+  }
+}
+@keyframes pipe {
+  0% {
+    left: 0%;
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  84% {
+    opacity: 1;
+  }
+  86%,
+  100% {
+    left: 100%;
+    opacity: 0;
+  }
+}
+@keyframes pipe-dot {
+  0% {
+    background: var(--color-glow);
+    box-shadow: 0 0 0 6px rgb(95 212 208 / 0.18), 0 0 22px 4px rgb(95 212 208 / 0.6);
+    color: var(--color-mark-ink);
+  }
+  22%,
+  100% {
+    background: rgb(255 255 255 / 0.06);
+    box-shadow: 0 0 0 0 rgb(95 212 208 / 0);
+    color: var(--color-ink);
+  }
+}
+@keyframes tick {
+  0% {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  8%,
+  86% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes ghost {
+  0%,
+  35% {
+    opacity: 0.05;
+    outline-color: transparent;
+  }
+  50%,
+  88% {
+    opacity: 1;
+    outline-color: var(--color-alert);
+  }
+  100% {
+    opacity: 0.05;
+    outline-color: transparent;
+  }
+}
+@keyframes scan {
+  from {
+    translate: 0 -110%;
+  }
+  to {
+    translate: 0 330%;
+  }
+}
+@keyframes stack {
+  0%,
+  12% {
+    translate: 0 -26px;
+    opacity: 0;
+  }
+  30%,
+  85% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  100% {
+    translate: 0 0;
+    opacity: 0;
+  }
+}
+@keyframes stack-under {
+  0%,
+  12% {
+    translate: 0 0;
+    scale: 1;
+    opacity: 1;
+  }
+  30%,
+  100% {
+    translate: 0 14px;
+    scale: 0.94;
+    opacity: 0.45;
+  }
+}
+/* Pausing stops the globe's spin but not its scroll-linked rise. */
+html[data-motion="paused"] .globe {
+  animation-play-state: paused, running !important;
 }
