@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "eval": "tsx --env-file-if-exists=../.env run.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "demo-files": "tsx demo-files.ts"
   },
   "dependencies": {
     "@app/ai": "workspace:*",
