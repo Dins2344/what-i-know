@@ -18,6 +18,7 @@ import { Confirm } from "./confirm";
 import { CloseIcon, LogOutIcon, PlusIcon, TrashIcon } from "./icons";
 import { Conversation, type Live } from "./conversation";
 import { Library } from "./library";
+import { SETTLE_MS } from "./orb";
 import { label } from "./ui";
 import { type Panel, SourcePanel } from "./source-panel";
 
@@ -86,7 +87,15 @@ export function Workspace() {
         } else if (e.event === "not_found") update({ passages: e.data.passages });
         else if (e.event === "error") update({ error: e.data.message });
         else if (e.event === "done") {
-          setMessages((await api<{ messages: Message[] }>(`/conversations/${id}`)).messages);
+          // Let the orb settle before the live answer is swapped for its saved copy, which
+          // replaces the element mid-animation.
+          update({ step: "" });
+          const [saved] = await Promise.all([
+            api<{ messages: Message[] }>(`/conversations/${id}`),
+            new Promise((r) => setTimeout(r, SETTLE_MS)),
+          ]);
+          if (controller.signal.aborted) return;
+          setMessages(saved.messages);
           setLive(null);
           loadConversations();
         }
@@ -120,7 +129,7 @@ export function Workspace() {
 
   async function signOut() {
     await postJson("/auth/sign-out").catch(() => undefined); // the session may already be gone
-    crossAuth("/sign-in");
+    crossAuth("/");
   }
 
   if (!name) return null;

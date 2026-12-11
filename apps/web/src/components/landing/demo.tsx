@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SparkleIcon, SendIcon } from "../icons";
+import { Orb } from "../orb";
 
 // A replay of the app answering one question about a sample lease: question, search, two
 // verified sentences with their quotes, then the quote highlighted on its page. Runs only while on
@@ -43,7 +44,7 @@ export function Demo() {
             <p className="glass max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm font-semibold">How much notice do I need to give to end the lease?</p>
           </div>
           <div className={`flex gap-3 ${fade} ${on(2)}`}>
-            <span className="orb mt-0.5 size-6" data-thinking={thinking || undefined} />
+            <Orb thinking={thinking} className="mt-0.5 size-6" />
             <div className="min-w-0 flex-1 space-y-4 text-[0.95rem] leading-relaxed">
               {step < 4 && <p className="text-sm text-ink-soft">{step < 3 ? "Searching your documents…" : "Writing the answer…"}</p>}
               <div className={`${fade} ${on(4)}`}>

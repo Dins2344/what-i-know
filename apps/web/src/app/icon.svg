@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The app's orb: the same three lights as .orb in globals.css. -->
+  <defs>
+    <radialGradient id="body" cx="40%" cy="38%" r="64%">
+      <stop offset="0" stop-color="#45d6c9"/>
+      <stop offset="0.44" stop-color="#1b7fbf"/>
+      <stop offset="0.74" stop-color="#0b2c4d"/>
+      <stop offset="1" stop-color="#04111d"/>
+    </radialGradient>
+    <radialGradient id="mint" cx="70%" cy="80%" r="46%">
+      <stop offset="0" stop-color="#82ffe1" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#82ffe1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="shine" cx="32%" cy="27%" r="20%">
+      <stop offset="0.15" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="32" cy="32" r="31" fill="url(#body)"/>
+  <circle cx="32" cy="32" r="31" fill="url(#mint)"/>
+  <circle cx="32" cy="32" r="31" fill="url(#shine)"/>
+</svg>
