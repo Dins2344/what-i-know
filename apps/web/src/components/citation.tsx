@@ -12,11 +12,11 @@ export function CitationChip({ citation, onOpen }: { citation: Citation; onOpen:
     <button
       type="button"
       onClick={() => onOpen(citation)}
-      className="group max-w-full text-left text-sm leading-snug"
+      className="group max-w-full text-left text-sm leading-relaxed"
       title="Show this passage in its document"
     >
       <span className="quote box-decoration-clone px-0.5 font-serif">“{displayQuote(citation.quote)}”</span>{" "}
-      <span className="whitespace-nowrap text-ink-soft group-hover:text-link group-hover:underline">
+      <span className="whitespace-nowrap text-ink-soft underline-offset-2 group-hover:text-link group-hover:underline">
         {citation.title}
         {citation.versionNo && citation.versionNo > 1 ? `, version ${citation.versionNo}` : ""}, page {citation.page}
       </span>

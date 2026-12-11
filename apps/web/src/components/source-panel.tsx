@@ -6,6 +6,9 @@ import { useEffect, useState } from "react";
 import { api, type Citation, type DocumentDetails, type Receipt, type Version } from "@/lib/api";
 import { displayQuote } from "./citation";
 import { Confirm } from "./confirm";
+import { ArrowUpRightIcon, TrashIcon } from "./icons";
+import { Dots, isReading, ReadingBar } from "./reading";
+import { heading } from "./ui";
 
 // pdf.js needs the browser.
 const PdfPage = dynamic(() => import("./pdf-page"), { ssr: false, loading: () => <p className="text-sm text-ink-soft">Opening the document…</p> });
@@ -78,15 +81,30 @@ function DocumentView({ documentId, onAsk, onDeleted }: { documentId: string; on
   return (
     <article className="flex flex-col gap-6">
       <header>
-        <h2 className="font-serif text-2xl font-semibold leading-tight break-words">{details.document.title}</h2>
-        {latest && <p className="mt-1 text-sm text-ink-soft">{versionLine(latest)}</p>}
+        <h2 className="pr-10 text-2xl leading-tight font-bold tracking-tight break-words">{details.document.title}</h2>
+        {latest && (
+          <p className="mt-1 text-sm text-ink-soft">
+            {versionLine(latest)}
+            {isReading(latest.status) && <Dots />}
+          </p>
+        )}
+        {latest && isReading(latest.status) && (
+          <span className="block max-w-xs">
+            <ReadingBar progress={latest.progress} />
+          </span>
+        )}
         <Confirm
-          trigger="Delete document"
+          trigger={
+            <>
+              <TrashIcon className="size-3.5" />
+              Delete document
+            </>
+          }
           title={`Delete ${details.document.title}?`}
           body="This removes every version, the original files, the search index and the briefing. Answers that quoted it are redacted. It can't be undone."
           action="Delete document"
           onConfirm={() => remove(`/documents/${documentId}`, true)}
-          className="mt-3 text-sm font-semibold text-alert hover:underline"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-alert/40 px-3 py-1.5 text-xs font-semibold text-alert hover:bg-alert-wash"
         />
         {failure && (
           <p role="alert" className="mt-2 text-sm text-alert">
@@ -96,7 +114,7 @@ function DocumentView({ documentId, onAsk, onDeleted }: { documentId: string; on
       </header>
 
       {latest?.hiddenText && latest.hiddenText.length > 0 && (
-        <section className="rounded border border-alert/30 bg-alert-wash p-4">
+        <section className="rounded-2xl border border-alert/30 bg-alert-wash p-4">
           <h3 className="font-semibold text-alert">Hidden text found</h3>
           <p className="mt-1 text-sm">
             This file contains text a reader can&apos;t see. It was kept out of answers. Check whether the author meant it to be there.
@@ -116,7 +134,7 @@ function DocumentView({ documentId, onAsk, onDeleted }: { documentId: string; on
 
       {latest?.pageFlags && latest.pageFlags.length > 0 && (
         <section>
-          <h3 className="font-semibold">Pages read from images</h3>
+          <h3 className={heading}>Pages read from images</h3>
           <ul className="mt-2 flex flex-col gap-1 text-sm text-ink-soft">
             {latest.pageFlags.map((f) => (
               <li key={f.page}>
@@ -147,12 +165,17 @@ function DocumentView({ documentId, onAsk, onDeleted }: { documentId: string; on
           )}
           {briefing.questions.length > 0 && (
             <section>
-              <h3 className="font-semibold">Questions to ask</h3>
+              <h3 className={heading}>Questions to ask</h3>
               <ul className="mt-2 flex flex-col gap-2">
                 {briefing.questions.map((q) => (
                   <li key={q}>
-                    <button type="button" onClick={() => onAsk(q)} className="text-left font-serif text-link hover:underline">
+                    <button
+                      type="button"
+                      onClick={() => onAsk(q)}
+                      className="group flex w-full items-start justify-between gap-3 rounded-xl border border-rule bg-sheet px-3.5 py-2.5 text-left text-sm hover:border-white/20 hover:bg-white/[0.07]"
+                    >
                       {q}
+                      <ArrowUpRightIcon className="mt-0.5 size-4 flex-none text-ink-soft group-hover:text-glow" />
                     </button>
                   </li>
                 ))}
@@ -166,7 +189,7 @@ function DocumentView({ documentId, onAsk, onDeleted }: { documentId: string; on
 
       {details.versions.length > 1 && (
         <section>
-          <h3 className="font-semibold">Versions</h3>
+          <h3 className={heading}>Versions</h3>
           <ol className="mt-2 flex flex-col gap-1 text-sm">
             {details.versions.map((v) => (
               <li key={v.id}>
@@ -199,13 +222,13 @@ function BriefingList({ title, lines }: { title: string; lines: BriefingLine[] }
   if (lines.length === 0) return null;
   return (
     <section>
-      <h3 className="font-semibold">{title}</h3>
+      <h3 className={heading}>{title}</h3>
       <ul className="mt-2 flex flex-col gap-3">
         {lines.map((l, i) => (
-          <li key={i} className="font-serif leading-relaxed">
+          <li key={i} className="leading-relaxed">
             {l.text}
             <span className="mt-0.5 block text-sm">
-              <span className="quote box-decoration-clone px-0.5">“{l.quote}”</span>
+              <span className="quote box-decoration-clone px-0.5 font-serif">“{l.quote}”</span>
             </span>
           </li>
         ))}
@@ -230,7 +253,7 @@ function SourceView({ citation }: { citation: Citation }) {
   return (
     <article className="flex flex-col gap-4">
       <header>
-        <h2 className="font-serif text-xl font-semibold break-words">{citation.title}</h2>
+        <h2 className="pr-10 text-xl font-bold tracking-tight break-words">{citation.title}</h2>
         <p className="mt-1 text-sm text-ink-soft">
           {citation.versionNo ? `Version ${citation.versionNo}, ` : ""}page {citation.page}
           {version && !version.isCurrent ? ". A newer version of this document has since been uploaded." : ""}
@@ -244,7 +267,7 @@ function SourceView({ citation }: { citation: Citation }) {
         <PdfPage url={`/api/documents/${citation.documentId}/versions/${citation.versionId}/file`} page={citation.page} quote={citation.quote ?? ""} />
       )}
       {version && !isPdf && chunk !== null && (
-        <p className="whitespace-pre-wrap rounded border border-rule bg-sheet p-4 font-serif leading-relaxed">
+        <p className="rounded-2xl border border-rule bg-sheet p-4 font-serif leading-relaxed whitespace-pre-wrap">
           <Highlighted text={chunk} quote={citation.quote ?? ""} />
         </p>
       )}

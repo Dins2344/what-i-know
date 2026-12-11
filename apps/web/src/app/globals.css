@@ -2,38 +2,295 @@
 
 /* Yellow is reserved for verified quotes: it means "found in your document". */
 @theme {
-  --color-paper: #f7f8fa;
-  --color-sheet: #ffffff;
-  --color-ink: #17233a;
-  --color-ink-soft: #55607a;
-  --color-rule: #dde1e8;
+  --color-void: #05070a;
+  --color-paper: #0b1015;
+  --color-sheet: rgb(255 255 255 / 0.045);
+  --color-ink: #e9eef3;
+  --color-ink-soft: #9aa7b4;
+  --color-rule: rgb(255 255 255 / 0.09);
+  --color-glow: #5fd4d0;
+  --color-link: #8ad8e6;
   --color-mark: #ffe45c;
-  --color-link: #2f5bd3;
-  --color-alert: #b42318;
-  --color-alert-wash: #fdf0ee;
-  --font-sans: var(--font-public-sans), system-ui, sans-serif;
+  --color-mark-ink: #1b1a0e;
+  --color-alert: #ff8f80;
+  --color-alert-wash: rgb(255 110 90 / 0.08);
+  --font-sans: var(--font-mulish), system-ui, sans-serif;
   --font-serif: var(--font-source-serif), Georgia, serif;
 }
 
 html {
-  color-scheme: light;
+  color-scheme: dark;
+  accent-color: var(--color-glow);
+  /* Thumb stays at least 3:1 against the dark track. */
+  scrollbar-color: rgb(255 255 255 / 0.36) transparent;
 }
 
 body {
-  background: var(--color-paper);
+  background: var(--color-void);
   color: var(--color-ink);
   font-family: var(--font-sans);
+  caret-color: var(--color-glow);
+}
+
+::selection {
+  background: rgb(95 212 208 / 0.35);
+  color: var(--color-ink);
+}
+
+::placeholder {
+  color: var(--color-ink-soft);
+  opacity: 1;
+}
+
+@layer base {
+  button:not(:disabled),
+  summary,
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  button,
+  a,
+  summary {
+    transition-property: color, background-color, border-color, opacity, translate, scale, box-shadow;
+    transition-duration: 160ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  button:active:not(:disabled) {
+    scale: 0.97;
+  }
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-link);
+  outline: 2px solid var(--color-glow);
   outline-offset: 2px;
 }
 
 mark,
 .quote {
   background: var(--color-mark);
-  color: var(--color-ink);
+  color: var(--color-mark-ink);
+  border-radius: 2px;
+}
+
+@layer components {
+/* The main surface: light falls from above, teal at the centre and blue to the left. */
+.panel {
+  background:
+    radial-gradient(60% 42% at 50% -6%, rgb(56 178 190 / 0.3), transparent 72%),
+    radial-gradient(38% 30% at 12% -4%, rgb(72 112 210 / 0.2), transparent 70%),
+    linear-gradient(180deg, #0f161c, #0a0e12 55%);
+  border: 1px solid rgb(255 255 255 / 0.07);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 30px 80px -30px rgb(0 0 0 / 0.9);
+}
+
+/* Raised cards and the composer. */
+.glass {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.025));
+  border: 1px solid rgb(255 255 255 / 0.1);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    0 18px 40px -22px rgb(0 0 0 / 0.8);
+}
+
+/* The mark of the product: a lit sphere. While an answer is being written, a sheen turns inside it. */
+.orb {
+  position: relative;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 32% 26%, rgb(255 255 255 / 0.95) 0 3%, rgb(255 255 255 / 0) 16%),
+    radial-gradient(circle at 70% 80%, rgb(130 255 225 / 0.55), transparent 46%),
+    radial-gradient(circle at 40% 38%, #45d6c9 0%, #1b7fbf 44%, #0b2c4d 74%, #04111d 100%);
+  box-shadow:
+    inset -0.15em -0.25em 0.45em rgb(0 0 0 / 0.55),
+    inset 0.1em 0.15em 0.3em rgb(255 255 255 / 0.2),
+    0 0.35em 0.9em -0.25em rgb(40 180 200 / 0.55);
+}
+.orb::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background: conic-gradient(from 0deg, transparent 0 55%, rgb(190 255 245 / 0.45) 70%, transparent 85%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  transition: opacity 400ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.orb::before {
+  /* A second light that wanders inside the sphere while it thinks. */
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle at 50% 50%, rgb(150 255 230 / 0.9), transparent 45%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  transition: opacity 400ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Thinking: the sphere loses its shape, as if the colours inside were pushing to get out. */
+.orb[data-thinking] {
+  animation: orb-morph 2.6s ease-in-out infinite;
+}
+.orb[data-thinking]::before {
+  opacity: 0.7;
+  animation: orb-wander 2.6s ease-in-out infinite;
+}
+.orb[data-thinking]::after {
+  opacity: 1;
+  animation: orb-turn 1.6s linear infinite;
+}
+}
+
+@keyframes orb-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes orb-wander {
+  0%,
+  100% {
+    translate: -30% -25%;
+  }
+  33% {
+    translate: 32% -10%;
+  }
+  66% {
+    translate: -5% 34%;
+  }
+}
+/* Border radius bends the outline; three coloured shadows bulge out where the outline gives way. */
+@keyframes orb-morph {
+  0%,
+  100% {
+    border-radius: 50%;
+    scale: 1;
+    filter: saturate(1);
+    box-shadow:
+      inset -0.15em -0.25em 0.45em rgb(0 0 0 / 0.55),
+      inset 0.1em 0.15em 0.3em rgb(255 255 255 / 0.2),
+      0 0.35em 0.9em -0.25em rgb(40 180 200 / 0.55),
+      0 0 0 0 rgb(95 212 208 / 0),
+      0 0 0 0 rgb(70 130 255 / 0),
+      0 0 0 0 rgb(150 255 225 / 0);
+  }
+  25% {
+    border-radius: 66% 34% 58% 42% / 40% 64% 36% 60%;
+    scale: 1.14 0.9;
+    filter: saturate(1.35) brightness(1.1);
+    box-shadow:
+      inset -0.15em -0.25em 0.45em rgb(0 0 0 / 0.45),
+      inset 0.1em 0.15em 0.3em rgb(255 255 255 / 0.25),
+      0 0.35em 0.9em -0.25em rgb(40 180 200 / 0.6),
+      0.5em -0.3em 0.7em -0.05em rgb(95 212 208 / 0.9),
+      -0.3em 0.2em 0.55em -0.1em rgb(70 130 255 / 0.5),
+      0 0 0 0 rgb(150 255 225 / 0);
+  }
+  50% {
+    border-radius: 36% 64% 40% 60% / 62% 38% 64% 36%;
+    scale: 0.9 1.13;
+    filter: saturate(1.2) brightness(1.05);
+    box-shadow:
+      inset -0.15em -0.25em 0.45em rgb(0 0 0 / 0.45),
+      inset 0.1em 0.15em 0.3em rgb(255 255 255 / 0.25),
+      0 0.35em 0.9em -0.25em rgb(40 180 200 / 0.6),
+      0.1em -0.5em 0.65em -0.1em rgb(95 212 208 / 0.5),
+      -0.52em 0.25em 0.7em -0.05em rgb(70 130 255 / 0.9),
+      0.25em 0.45em 0.6em -0.1em rgb(150 255 225 / 0.45);
+  }
+  75% {
+    border-radius: 58% 42% 34% 66% / 46% 66% 34% 54%;
+    scale: 1.1 0.97;
+    filter: saturate(1.35) brightness(1.1);
+    box-shadow:
+      inset -0.15em -0.25em 0.45em rgb(0 0 0 / 0.45),
+      inset 0.1em 0.15em 0.3em rgb(255 255 255 / 0.25),
+      0 0.35em 0.9em -0.25em rgb(40 180 200 / 0.6),
+      0 0 0 0 rgb(95 212 208 / 0),
+      -0.15em -0.45em 0.6em -0.1em rgb(70 130 255 / 0.45),
+      0.5em 0.4em 0.75em -0.05em rgb(150 255 225 / 0.9);
+  }
+}
+
+/* Waiting dots: a small wave that says "still working". */
+.dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 6px;
+  vertical-align: middle;
+  color: var(--color-glow);
+}
+.dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: wave 1.2s ease-in-out infinite;
+}
+.dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes wave {
+  0%,
+  60%,
+  100% {
+    translate: 0 0;
+    opacity: 0.35;
+  }
+  30% {
+    translate: 0 -4px;
+    opacity: 1;
+  }
+}
+
+/* Reading progress: fills by pages when they're counted, otherwise a light travels along it. */
+.reading-bar {
+  display: block;
+  height: 3px;
+  margin-top: 7px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.08);
+  overflow: hidden;
+}
+.reading-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #1b7fbf, var(--color-glow));
+  transition: width 600ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.reading-bar > span[data-indeterminate] {
+  width: 35%;
+  animation: travel 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes travel {
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 290%;
+  }
+}
+
+/* New answer text settles in as it streams. */
+.rise {
+  animation: rise 600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+    filter: blur(4px);
+  }
 }
 
 /* Highlights drawn into the PDF text layer, which is otherwise transparent. */
@@ -48,12 +305,17 @@ mark,
   padding: 1px 0;
 }
 
+dialog {
+  background: #10161c;
+  color: var(--color-ink);
+}
 /* Keeps scrolling over a modal or its backdrop from moving the page behind it. */
 dialog:modal {
   overscroll-behavior: contain;
 }
 dialog::backdrop {
-  background: rgb(23 35 58 / 0.4);
+  background: rgb(2 4 6 / 0.65);
+  backdrop-filter: blur(4px);
   overflow: hidden;
   overscroll-behavior: contain;
 }

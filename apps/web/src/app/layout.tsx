@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Public_Sans, Source_Serif_4 } from "next/font/google";
+import { Mulish, Source_Serif_4 } from "next/font/google";
 import "./globals.css";
 
-const sans = Public_Sans({ variable: "--font-public-sans", subsets: ["latin"] });
+const sans = Mulish({ variable: "--font-mulish", subsets: ["latin"] });
 const serif = Source_Serif_4({ variable: "--font-source-serif", subsets: ["latin"] });
 
 export const metadata: Metadata = {

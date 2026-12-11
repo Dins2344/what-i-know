@@ -39,7 +39,7 @@ export default function PdfPage({ url, page, quote }: { url: string; page: numbe
             // react-pdf inserts this as HTML, and PDF text is untrusted: escape every item.
             customTextRenderer={({ str, itemIndex }) => (marked.has(itemIndex) ? `<mark>${escape(str)}</mark>` : escape(str))}
             onRenderTextLayerSuccess={() => box.current?.querySelector("mark")?.scrollIntoView({ block: "center" })}
-            className="border border-rule"
+            className="overflow-hidden rounded-lg border border-rule"
           />
         </Document>
       )}
