@@ -97,7 +97,7 @@ mark,
     0 18px 40px -22px rgb(0 0 0 / 0.8);
 }
 
-/* The mark of the product: a lit sphere. While an answer is being written, a sheen turns inside it. */
+/* The mark of the product: a lit sphere. While an answer is being written, it changes shape. */
 .orb {
   position: relative;
   flex: none;
@@ -112,16 +112,6 @@ mark,
     inset 0.1em 0.15em 0.3em rgb(255 255 255 / 0.2),
     0 0.35em 0.9em -0.25em rgb(40 180 200 / 0.55);
 }
-.orb::after {
-  content: "";
-  position: absolute;
-  inset: -20%;
-  background: conic-gradient(from 0deg, transparent 0 55%, rgb(190 255 245 / 0.45) 70%, transparent 85%);
-  mix-blend-mode: screen;
-  opacity: 0;
-  transition: opacity 400ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
 .orb::before {
   /* A second light that wanders inside the sphere while it thinks. */
   content: "";
@@ -131,7 +121,9 @@ mark,
   background: radial-gradient(circle at 50% 50%, rgb(150 255 230 / 0.9), transparent 45%);
   mix-blend-mode: screen;
   opacity: 0;
-  transition: opacity 400ms cubic-bezier(0.16, 1, 0.3, 1);
+  /* Rests where its wander starts and ends, so stopping at a cycle boundary doesn't jump. */
+  translate: -30% -25%;
+  transition: opacity 900ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Thinking: the sphere loses its shape, as if the colours inside were pushing to get out. */
@@ -142,17 +134,8 @@ mark,
   opacity: 0.7;
   animation: orb-wander 2.6s ease-in-out infinite;
 }
-.orb[data-thinking]::after {
-  opacity: 1;
-  animation: orb-turn 1.6s linear infinite;
-}
 }
 
-@keyframes orb-turn {
-  to {
-    rotate: 1turn;
-  }
-}
 @keyframes orb-wander {
   0%,
   100% {
@@ -321,7 +304,7 @@ dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Pseudo-elements too: the orb's inner lights are ::before and ::after. */
+  /* Pseudo-elements too: the orb's wandering inner light is ::before. */
   *,
   *::before,
   *::after {

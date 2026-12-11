@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { Citation, DocumentSummary, Message, Passage } from "@/lib/api";
 import { CitationChip } from "./citation";
+import { Orb } from "./orb";
 import { ArrowUpRightIcon, FileIcon, PlusIcon, SendIcon, SparkleIcon } from "./icons";
 import { Dots, isReading, ReadingBar } from "./reading";
 import { statusText } from "./source-panel";
@@ -122,7 +123,7 @@ function Question({ text }: { text: string }) {
 function Answer({ thinking = false, children }: { thinking?: boolean; children: React.ReactNode }) {
   return (
     <div className="flex gap-3.5">
-      <span className="orb mt-0.5 size-7" data-thinking={thinking || undefined} />
+      <Orb thinking={thinking} className="mt-0.5 size-7" />
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
