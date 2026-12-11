@@ -85,8 +85,11 @@ export class ApiError extends Error {
 
 // Every call goes through the Next rewrite to Express, with the session cookie. A 401 anywhere
 // means the session ended, so go to sign-in.
-// Outside React there is no router; a full load of the sign-in page also drops stale state.
-const toSignIn = () => window.location.assign("/sign-in"); // eslint-disable-line @next/next/no-location-assign-relative-destination
+// Crossing the sign-in boundary is a full page load, never a router push: with cacheComponents,
+// Next keeps visited pages alive but hidden, so a client-side switch would bring back the last
+// account's open conversation or a sign-in form stuck on "Signing in…".
+export const crossAuth = (to: "/app" | "/sign-in") => window.location.replace(to);
+const toSignIn = () => crossAuth("/sign-in");
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api${path}`, init);

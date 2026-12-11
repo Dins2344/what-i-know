@@ -2,6 +2,9 @@
 
 import { useRef, useState } from "react";
 import { ApiError, api, type DocumentSummary } from "@/lib/api";
+import { FileIcon, PlusIcon } from "./icons";
+import { Dots, isReading, ReadingBar } from "./reading";
+import { label, primary, secondary } from "./ui";
 import { statusText } from "./source-panel";
 
 type Props = {
@@ -17,11 +20,13 @@ export function Library({ documents, selected, onOpen, onUploaded }: Props) {
   const yes = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState<{ file: File; match: DocumentSummary } | null>(null);
   const [message, setMessage] = useState<{ text: string; documentId?: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  // The file being sent, shown in the list until the server has it.
+  const [uploading, setUploading] = useState<string | null>(null);
+  const busy = uploading !== null;
   const [dragging, setDragging] = useState(false);
 
   async function send(file: File, versionOf?: string) {
-    setBusy(true);
+    setUploading(file.name);
     setMessage(null);
     const body = new FormData();
     if (versionOf) body.append("versionOf", versionOf);
@@ -36,7 +41,7 @@ export function Library({ documents, selected, onOpen, onUploaded }: Props) {
         documentId: typeof e?.body.documentId === "string" ? e.body.documentId : undefined,
       });
     } finally {
-      setBusy(false);
+      setUploading(null);
     }
   }
 
@@ -64,7 +69,7 @@ export function Library({ documents, selected, onOpen, onUploaded }: Props) {
   return (
     <nav
       aria-label="Your documents"
-      className={`flex flex-col gap-3 ${dragging ? "outline-2 outline-dashed outline-link" : ""}`}
+      className={`-mx-1 flex flex-col gap-2 rounded-xl px-1 ${dragging ? "outline-2 outline-glow outline-dashed" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -76,18 +81,21 @@ export function Library({ documents, selected, onOpen, onUploaded }: Props) {
         choose(e.dataTransfer.files[0]);
       }}
     >
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="font-semibold">Documents</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className={label}>Documents</h2>
         <button
           type="button"
           onClick={() => input.current?.click()}
           disabled={busy}
-          className="rounded border border-ink px-3 py-1 text-sm font-semibold hover:bg-ink hover:text-white disabled:opacity-60"
+          className="flex items-center gap-1.5 rounded-full border border-rule px-2.5 py-1 text-xs font-semibold text-ink-soft hover:border-white/20 hover:text-ink disabled:opacity-60"
         >
+          <PlusIcon className="size-3.5" />
           {busy ? "Uploading…" : "Upload"}
         </button>
+        {/* The composer's + button opens this same input, by id. */}
         <input
           ref={input}
+          id="upload"
           type="file"
           accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
           className="sr-only"
@@ -100,7 +108,7 @@ export function Library({ documents, selected, onOpen, onUploaded }: Props) {
       </div>
 
       {message && (
-        <p role="alert" className="text-sm text-alert">
+        <p role="alert" className="px-3 text-sm text-alert">
           {message.text}
           {message.documentId && (
             <>
@@ -113,24 +121,46 @@ export function Library({ documents, selected, onOpen, onUploaded }: Props) {
         </p>
       )}
 
-      {documents.length === 0 ? (
-        <p className="text-sm text-ink-soft">Upload a PDF, Word, text or Markdown file (up to 50 MB), or drop it here.</p>
+      {documents.length === 0 && !uploading ? (
+        <p className="px-3 text-sm leading-relaxed text-ink-soft">Upload a PDF, Word, text or Markdown file (up to 50 MB), or drop it here.</p>
       ) : (
-        <ul className="flex flex-col">
+        <ul className="flex flex-col gap-0.5">
+          {uploading && (
+            <li className="flex items-start gap-2.5 rounded-lg px-3 py-2">
+              <FileIcon className="mt-0.5 size-4 flex-none animate-pulse text-glow" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{uploading}</span>
+                <span className="block text-xs text-ink-soft">
+                  Uploading
+                  <Dots />
+                </span>
+                <ReadingBar />
+              </span>
+            </li>
+          )}
           {documents.map((d) => (
             <li key={d.id}>
               <button
                 type="button"
                 onClick={() => onOpen(d.id)}
                 aria-current={selected === d.id ? "true" : undefined}
-                className="w-full border-l-2 border-transparent py-2 pl-3 text-left aria-[current]:border-ink aria-[current]:bg-sheet hover:bg-sheet"
+                className="group flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-white/[0.05] aria-[current]:bg-white/[0.07]"
               >
-                <span className="block truncate text-sm font-medium" title={d.title}>
-                  {d.title}
-                </span>
-                <span className={`block text-xs ${d.version.status === "failed" ? "text-alert" : "text-ink-soft"}`}>
-                  {d.version.versionNo > 1 ? `Version ${d.version.versionNo}. ` : ""}
-                  {statusText(d.version)}
+                <FileIcon
+                  className={`mt-0.5 size-4 flex-none group-hover:text-glow group-aria-[current]:text-glow ${
+                    isReading(d.version.status) ? "animate-pulse text-glow" : "text-ink-soft"
+                  }`}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold" title={d.title}>
+                    {d.title}
+                  </span>
+                  <span className={`block text-xs ${d.version.status === "failed" ? "text-alert" : "text-ink-soft"}`}>
+                    {d.version.versionNo > 1 ? `Version ${d.version.versionNo}. ` : ""}
+                    {statusText(d.version)}
+                    {isReading(d.version.status) && <Dots />}
+                  </span>
+                  {isReading(d.version.status) && <ReadingBar progress={d.version.progress} />}
                 </span>
               </button>
             </li>
@@ -138,18 +168,18 @@ export function Library({ documents, selected, onOpen, onUploaded }: Props) {
         </ul>
       )}
 
-      <dialog ref={dialog} onClose={onClose} aria-labelledby="version-title" className="m-auto max-w-md rounded border border-rule bg-sheet p-6 text-ink">
-        <h1 id="version-title" className="text-lg font-semibold">
+      <dialog ref={dialog} onClose={onClose} aria-labelledby="version-title" className="m-auto max-w-md rounded-2xl border border-rule p-6">
+        <h1 id="version-title" className="text-lg font-bold">
           Is this a new version of {pending?.match.title}?
         </h1>
-        <p className="mt-2 text-sm text-ink-soft">
+        <p className="mt-2 text-sm leading-relaxed text-ink-soft">
           A new version replaces the old one for answers. The old version stays in the document&apos;s history.
         </p>
         <form method="dialog" className="mt-6 flex flex-wrap justify-end gap-3">
-          <button value="separate" className="rounded border border-rule px-4 py-2 text-sm font-semibold">
+          <button value="separate" className={secondary}>
             No, keep it separate
           </button>
-          <button ref={yes} value="version" className="rounded bg-ink px-4 py-2 text-sm font-semibold text-white">
+          <button ref={yes} value="version" className={primary}>
             Yes, it&apos;s a new version
           </button>
         </form>

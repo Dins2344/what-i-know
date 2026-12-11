@@ -2,7 +2,7 @@
 
 ## Layout
 
-- `apps/web`: Next.js 16 + Tailwind v4. `/api/*` is rewritten to Express (one origin, no CORS). Read `apps/web/AGENTS.md`: Next 16 APIs differ from training data; check `node_modules/next/dist/docs/` before writing Next code.
+- `apps/web`: Next.js 16 + Tailwind v4. Routes: `/` landing page, `/sign-in`, `/app` the workspace. `/api/*` is rewritten to Express (one origin, no CORS). Sign-in and sign-out cross with a full page load (`crossAuth`), never the router. Read `apps/web/AGENTS.md`: Next 16 APIs differ from training data; check `node_modules/next/dist/docs/` before writing Next code.
 - `apps/api`: Express 5. Auth (Better Auth), uploads, chat over SSE, retrieval, quote verification.
 - `apps/worker`: pg-boss consumers: ingestion, briefing, version diffs.
 - `packages/db`: Drizzle schema, raw SQL migrations (RLS, indexes), `withUser()`.

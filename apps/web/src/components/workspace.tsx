@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
@@ -10,20 +9,22 @@ import {
   type ConversationSummary,
   type DocumentSummary,
   type Message,
+  crossAuth,
   postJson,
   type Receipt,
   receiptText,
 } from "@/lib/api";
 import { Confirm } from "./confirm";
+import { CloseIcon, LogOutIcon, PlusIcon, TrashIcon } from "./icons";
 import { Conversation, type Live } from "./conversation";
 import { Library } from "./library";
+import { label } from "./ui";
 import { type Panel, SourcePanel } from "./source-panel";
 
 const STEPS: Record<string, string> = { searching: "Searching your documents…", answering: "Writing the answer…" };
 
 export function Workspace() {
-  const router = useRouter();
-  const [signedIn, setSignedIn] = useState(false);
+  const [name, setName] = useState("");
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -41,15 +42,15 @@ export function Workspace() {
   );
 
   useEffect(() => {
-    api<{ user: { id: string } } | null>("/auth/get-session").then((s) => {
-      if (!s) router.replace("/sign-in");
+    api<{ user: { id: string; name: string; email: string } } | null>("/auth/get-session").then((s) => {
+      if (!s) crossAuth("/sign-in");
       else {
-        setSignedIn(true);
+        setName(s.user.name || s.user.email);
         loadDocuments();
         loadConversations();
       }
     });
-  }, [loadDocuments, loadConversations, router]);
+  }, [loadDocuments, loadConversations]);
 
   // Poll while anything is still being read; stop once every version is ready or failed.
   const reading = documents.some((d) => d.version.status !== "ready" && d.version.status !== "failed");
@@ -96,6 +97,13 @@ export function Workspace() {
     }
   }
 
+  const openDocument = (documentId: string) => setPanel({ kind: "document", documentId });
+
+  // Stacked layout: the panel opens below the conversation, so bring it into view.
+  useEffect(() => {
+    if (panel && !matchMedia("(min-width: 64rem)").matches) source.current?.scrollIntoView({ block: "start" });
+  }, [panel]);
+
   async function onDeleted(receipt: Receipt, whole: boolean) {
     setNotice(receiptText(receipt));
     if (whole) setPanel(null);
@@ -111,86 +119,125 @@ export function Workspace() {
   }
 
   async function signOut() {
-    await postJson("/auth/sign-out");
-    router.replace("/sign-in");
+    await postJson("/auth/sign-out").catch(() => undefined); // the session may already be gone
+    crossAuth("/sign-in");
   }
 
-  if (!signedIn) return null;
+  if (!name) return null;
 
   return (
-    // Narrow screens stack the three columns and scroll as one page; wide screens scroll each.
-    <div className="flex flex-col lg:grid lg:h-dvh lg:grid-cols-[17rem_minmax(0,1fr)_minmax(0,34rem)]">
-      <aside className="flex min-h-0 flex-col gap-8 overflow-y-auto border-b border-rule px-5 py-6 lg:border-r lg:border-b-0">
-        <div className="flex items-baseline justify-between">
-          <p className="font-serif text-xl font-semibold">What I Know</p>
-          <button type="button" onClick={signOut} className="text-sm text-ink-soft hover:text-ink hover:underline">
-            Sign out
-          </button>
+    // Narrow screens stack the columns and scroll as one page; wide screens scroll each.
+    <div
+      className={`flex flex-col gap-3 bg-void p-2 sm:p-3 lg:grid lg:h-dvh ${
+        panel ? "lg:grid-cols-[16.5rem_minmax(0,1fr)_minmax(0,32rem)]" : "lg:grid-cols-[16.5rem_minmax(0,1fr)]"
+      }`}
+    >
+      <aside className="flex min-h-0 flex-col gap-7 overflow-y-auto px-3 py-4">
+        <div className="flex items-center gap-2.5 px-1">
+          <span className="orb size-7" />
+          <p className="text-[1.05rem] font-bold tracking-tight">What I Know</p>
         </div>
+
+        <button
+          type="button"
+          onClick={() => open(null)}
+          className="glass flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors hover:bg-white/[0.08]"
+        >
+          <PlusIcon className="size-4 text-glow" />
+          New chat
+        </button>
+
         {notice && (
-          <p role="status" className="border-l-2 border-ink bg-sheet px-3 py-2 text-sm">
+          <p role="status" className="glass rounded-xl px-3.5 py-3 text-sm leading-relaxed">
             {notice}{" "}
-            <button type="button" onClick={() => setNotice("")} className="text-ink-soft underline">
+            <button type="button" onClick={() => setNotice("")} className="text-ink-soft underline underline-offset-2 hover:text-ink">
               Dismiss
             </button>
           </p>
         )}
+
         <Library
           documents={documents}
           selected={panel?.kind === "document" ? panel.documentId : null}
-          onOpen={(documentId) => setPanel({ kind: "document", documentId })}
+          onOpen={openDocument}
           onUploaded={loadDocuments}
         />
-        <nav aria-label="Conversations" className="flex flex-col gap-3">
-          <div className="flex items-baseline justify-between">
-            <h2 className="font-semibold">Conversations</h2>
-            <button type="button" onClick={() => open(null)} className="text-sm font-semibold text-link hover:underline">
-              New
-            </button>
-          </div>
-          <ul className="flex flex-col">
-            {conversations.map((c) => (
-              <li key={c.id} className="group flex items-center">
-                <button
-                  type="button"
-                  onClick={() => open(c.id)}
-                  aria-current={active === c.id ? "true" : undefined}
-                  className="min-w-0 flex-1 truncate border-l-2 border-transparent py-1.5 pl-3 text-left text-sm aria-[current]:border-ink aria-[current]:bg-sheet hover:bg-sheet"
-                >
-                  {c.title ?? "New conversation"}
-                </button>
-                <Confirm
-                  trigger="Delete"
-                  triggerLabel={`Delete conversation: ${c.title ?? "New conversation"}`}
-                  title="Delete this conversation?"
-                  body="Its questions and answers are removed. Your documents are not affected."
-                  action="Delete conversation"
-                  onConfirm={() => deleteConversation(c.id)}
-                  className="px-2 text-xs text-ink-soft group-hover:opacity-100 focus-visible:opacity-100 hover:text-alert [@media(hover:hover)]:opacity-0"
-                />
-              </li>
-            ))}
-          </ul>
+
+        <nav aria-label="Conversations" className="flex flex-col gap-2">
+          <h2 className={label}>Your chats</h2>
+          {conversations.length === 0 ? (
+            <p className="px-3 text-sm text-ink-soft">Questions you ask are kept here.</p>
+          ) : (
+            <ul className="flex flex-col gap-0.5">
+              {conversations.map((c) => (
+                <li key={c.id} className="group flex items-center rounded-lg hover:bg-white/[0.05] has-[[aria-current]]:bg-white/[0.07]">
+                  <button
+                    type="button"
+                    onClick={() => open(c.id)}
+                    aria-current={active === c.id ? "true" : undefined}
+                    className="min-w-0 flex-1 truncate px-3 py-2 text-left text-sm text-ink-soft group-hover:text-ink aria-[current]:text-ink"
+                  >
+                    {c.title ?? "New conversation"}
+                  </button>
+                  <Confirm
+                    trigger={<TrashIcon className="size-3.5" />}
+                    triggerLabel={`Delete conversation: ${c.title ?? "New conversation"}`}
+                    title="Delete this conversation?"
+                    body="Its questions and answers are removed. Your documents are not affected."
+                    action="Delete conversation"
+                    onConfirm={() => deleteConversation(c.id)}
+                    className="mr-1 rounded-md p-1.5 text-ink-soft group-hover:opacity-100 focus-visible:opacity-100 hover:text-alert [@media(hover:hover)]:opacity-0"
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
         </nav>
+
+        <div className="mt-auto flex items-center gap-3 border-t border-rule px-1 pt-4">
+          <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-white/10 text-sm font-bold">
+            {name.charAt(0).toUpperCase()}
+          </span>
+          <p className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</p>
+          <Confirm
+            trigger={<LogOutIcon />}
+            triggerLabel="Sign out"
+            title="Sign out?"
+            body="You'll need your email and password to sign back in. Your documents and chats stay saved."
+            action="Sign out"
+            tone="neutral"
+            onConfirm={signOut}
+            className="rounded-md p-1.5 text-ink-soft hover:bg-white/[0.06] hover:text-ink"
+          />
+        </div>
       </aside>
 
-      <main className="h-[85dvh] min-h-0 lg:h-auto">
+      <main className="panel h-[88dvh] min-h-0 overflow-hidden rounded-[1.75rem] lg:h-auto">
         <Conversation
+          name={name}
           messages={messages}
           live={live}
-          hasDocuments={documents.some((d) => d.version.status === "ready" || d.version.isCurrent)}
+          documents={documents}
           onAsk={onAsk}
-          onOpenCitation={(citation: Citation) => {
-            setPanel({ kind: "source", citation });
-            // Stacked layout: the source is below the conversation, so bring it into view.
-            if (!matchMedia("(min-width: 64rem)").matches) source.current?.scrollIntoView({ block: "start" });
-          }}
+          onOpenDocument={openDocument}
+          onOpenCitation={(citation: Citation) => setPanel({ kind: "source", citation })}
         />
       </main>
 
-      <aside ref={source} aria-label="Source" className="min-h-0 overflow-y-auto border-t border-rule bg-sheet px-6 py-6 lg:border-t-0 lg:border-l">
-        <SourcePanel panel={panel} onAsk={onAsk} onDeleted={onDeleted} />
-      </aside>
+      {panel && (
+        <aside ref={source} aria-label="Source" className="panel relative min-h-0 overflow-y-auto rounded-[1.75rem] px-6 pt-6 pb-8">
+          <button
+            type="button"
+            onClick={() => setPanel(null)}
+            aria-label="Close"
+            title="Close"
+            className="absolute top-4 right-4 rounded-full p-2 text-ink-soft hover:bg-white/[0.08] hover:text-ink"
+          >
+            <CloseIcon />
+          </button>
+          <SourcePanel panel={panel} onAsk={onAsk} onDeleted={onDeleted} />
+        </aside>
+      )}
     </div>
   );
 }
